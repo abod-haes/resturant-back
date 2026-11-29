@@ -79,9 +79,14 @@ export class CallHistoryDto {
   @ApiProperty() ownerAlerted!: boolean;
   @ApiProperty() createdAt!: string;
 }
+export class CallsListPageMetaDto {
+  @ApiProperty({ type: String, nullable: true }) nextCursor!: string | null;
+  @ApiProperty() hasMore!: boolean;
+  @ApiPropertyOptional({ type: Number, minimum: 1, description: "Total pages for the filtered result at the requested limit." }) totalPages?: number;
+}
 export class CallHistoryResponseDto {
   @ApiProperty({ type: [CallHistoryDto] }) data!: CallHistoryDto[];
-  @ApiProperty() meta!: { hasMore: boolean; nextCursor: string | null };
+  @ApiProperty({ type: CallsListPageMetaDto }) meta!: CallsListPageMetaDto;
 }
 export class AlertDto {
   @ApiProperty() id!: string;
@@ -92,5 +97,5 @@ export class AlertDto {
 }
 export class AlertsResponseDto {
   @ApiProperty({ type: [AlertDto] }) data!: AlertDto[];
-  @ApiProperty() meta!: { hasMore: boolean; nextCursor: string | null };
+  @ApiProperty({ type: CallsListPageMetaDto }) meta!: CallsListPageMetaDto;
 }

@@ -57,6 +57,7 @@ export class PlatformAdminResponseDto {
 export class PlatformAdminPageMetaDto {
   @ApiProperty({ type: String, nullable: true }) nextCursor!: string | null;
   @ApiProperty() hasMore!: boolean;
+  @ApiPropertyOptional({ type: Number, minimum: 1, description: "Total pages for the filtered result at the requested limit." }) totalPages?: number;
 }
 
 export class PlatformAdminListResponseDto {

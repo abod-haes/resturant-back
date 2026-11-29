@@ -19,6 +19,7 @@ export class OwnerProductListQueryDto extends MenuPageDto {
 export class MenuPageMetaDto {
   @ApiProperty({ nullable: true }) nextCursor!: string | null;
   @ApiProperty() hasMore!: boolean;
+  @ApiPropertyOptional({ type: Number, minimum: 1, description: "Total pages for the filtered result at the requested limit." }) totalPages?: number;
 }
 export class CreateCategoryDto {
   @ApiPropertyOptional({ type: String, format: "uuid", nullable: true, description: "Ready restaurant image; null removes it" })

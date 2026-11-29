@@ -153,6 +153,9 @@ export class CallsService {
       qb = qb.where("branch_id", "=", query.branchId);
     }
     if (query.type) qb = qb.where("type", "=", query.type);
+    const { total_count } = await qb.clearSelect()
+      .select(sql<string>`count(*)`.as("total_count")).executeTakeFirstOrThrow();
+    const totalPages = Math.max(1, Math.ceil(Number(total_count) / query.limit));
     if (query.cursor) {
       const c = decodeKeysetCursor(query.cursor);
       qb = qb.where(sql<boolean>`(created_at,id) < (${c.timestamp}::timestamptz,${c.id}::uuid)`);
@@ -160,7 +163,7 @@ export class CallsService {
     const rows = await qb.orderBy("created_at", "desc").orderBy("id", "desc")
       .limit(query.limit + 1).execute();
     const hasMore = rows.length > query.limit, page = rows.slice(0, query.limit), last = page.at(-1);
-    return { data: page.map(toHistory), meta: { hasMore, nextCursor: hasMore && last
+    return { data: page.map(toHistory), meta: { hasMore, totalPages, nextCursor: hasMore && last
       ? encodeKeysetCursor({ timestamp: last.cursor_timestamp, id: last.id }) : null } };
   }
 
@@ -177,6 +180,9 @@ export class CallsService {
       if (!branch) throw new NotFoundException("Branch not found");
       qb = qb.where("branch_id", "=", query.branchId);
     }
+    const { total_count } = await qb.clearSelect()
+      .select(sql<string>`count(*)`.as("total_count")).executeTakeFirstOrThrow();
+    const totalPages = Math.max(1, Math.ceil(Number(total_count) / query.limit));
     if (query.cursor) {
       const c = decodeKeysetCursor(query.cursor);
       qb = qb.where(sql<boolean>`(created_at,id) < (${c.timestamp}::timestamptz,${c.id}::uuid)`);
@@ -188,7 +194,7 @@ export class CallsService {
       id: row.id, branchId: row.branch_id, callId: row.call_id,
       type: row.type, createdAt: row.created_at.toISOString(),
     }));
-    return { data, meta: { hasMore, nextCursor: hasMore && last
+    return { data, meta: { hasMore, totalPages, nextCursor: hasMore && last
       ? encodeKeysetCursor({ timestamp: last.cursor_timestamp, id: last.id }) : null } };
   }
 

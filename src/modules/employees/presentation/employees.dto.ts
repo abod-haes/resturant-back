@@ -35,9 +35,14 @@ export class EmployeeDto {
   @ApiProperty() createdAt!: string;
 }
 export class EmployeeResponseDto { @ApiProperty({ type: EmployeeDto }) data!: EmployeeDto; }
+export class EmployeeListPageMetaDto {
+  @ApiProperty({ type: String, nullable: true }) nextCursor!: string | null;
+  @ApiProperty() hasMore!: boolean;
+  @ApiPropertyOptional({ type: Number, minimum: 1, description: "Total pages for the filtered result at the requested limit." }) totalPages?: number;
+}
 export class EmployeeListResponseDto {
   @ApiProperty({ type: [EmployeeDto] }) data!: EmployeeDto[];
-  @ApiProperty() meta!: { nextCursor: string | null; hasMore: boolean };
+  @ApiProperty({ type: EmployeeListPageMetaDto }) meta!: EmployeeListPageMetaDto;
 }
 export class ShiftDto {
   @ApiProperty() id!: string;

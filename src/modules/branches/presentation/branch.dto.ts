@@ -29,6 +29,7 @@ export class BranchResponseDto { @ApiProperty({ type: BranchDto }) data!: Branch
 export class BranchPageMetaDto {
   @ApiProperty({ nullable: true }) nextCursor!: string | null;
   @ApiProperty() hasMore!: boolean;
+  @ApiPropertyOptional({ type: Number, minimum: 1, description: "Total pages for the filtered result at the requested limit." }) totalPages?: number;
 }
 export class BranchListResponseDto {
   @ApiProperty({ type: [BranchDto] }) data!: BranchDto[];
