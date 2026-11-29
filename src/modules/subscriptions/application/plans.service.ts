@@ -74,9 +74,12 @@ export class PlansService {
     return serialize(row);
   }
 
-  async list(query: ListPlansQueryDto): Promise<{ data: PlanDto[]; meta: { nextCursor: string | null; hasMore: boolean } }> {
+  async list(query: ListPlansQueryDto): Promise<{ data: PlanDto[]; meta: { nextCursor: string | null; hasMore: boolean; totalPages: number } }> {
     let builder = this.database.db.selectFrom("plans").selectAll()
       .select(sql<string>`to_char(plans.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as("cursor_timestamp"));
+    const { total_count } = await builder.clearSelect()
+      .select(sql<string>`count(*)`.as("total_count")).executeTakeFirstOrThrow();
+    const totalPages = Math.max(1, Math.ceil(Number(total_count) / query.limit));
     if (query.cursor) {
       const { timestamp, id } = parseCursor(query.cursor);
       builder = builder.where(sql<boolean>`(plans.created_at, plans.id) < (${timestamp}::timestamptz, ${id}::uuid)`);
@@ -89,7 +92,7 @@ export class PlansService {
     const nextCursor = hasMore && last
       ? Buffer.from(JSON.stringify({ timestamp: last.cursor_timestamp, id: last.id })).toString("base64url")
       : null;
-    return { data: page.map(serialize), meta: { nextCursor, hasMore } };
+    return { data: page.map(serialize), meta: { nextCursor, hasMore, totalPages } };
   }
 
   async update(id: string, input: PatchPlanDto, actor: AuthPrincipal, requestId?: string): Promise<PlanDto> {

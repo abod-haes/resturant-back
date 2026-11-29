@@ -88,13 +88,16 @@ export class EmployeesService {
       .where("restaurant_id", "=", restaurantId).where("role", "=", "EMPLOYEE")
       .where("archived_at", "is", null);
     if (query.branchId) qb = qb.where("branch_id", "=", query.branchId);
+    const { total_count } = await qb.clearSelect()
+      .select(sql<string>`count(*)`.as("total_count")).executeTakeFirstOrThrow();
+    const totalPages = Math.max(1, Math.ceil(Number(total_count) / query.limit));
     if (query.cursor) {
       const c = decodeKeysetCursor(query.cursor);
       qb = qb.where(sql<boolean>`(created_at,id) < (${c.timestamp}::timestamptz,${c.id}::uuid)`);
     }
     const rows = await qb.orderBy("created_at", "desc").orderBy("id", "desc").limit(query.limit + 1).execute();
     const hasMore = rows.length > query.limit, page = rows.slice(0, query.limit), last = page.at(-1);
-    return { data: page.map(toEmployee), meta: { hasMore, nextCursor: hasMore && last
+    return { data: page.map(toEmployee), meta: { hasMore, totalPages, nextCursor: hasMore && last
       ? encodeKeysetCursor({ timestamp: last.cursor_timestamp, id: last.id }) : null } };
   }
 

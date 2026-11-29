@@ -32,6 +32,9 @@ export class BranchesService {
       .select(["id", "name", "slug", "currency", "is_active", "created_at"])
       .select(sql<string>`to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as("cursor_timestamp"))
       .where("restaurant_id", "=", restaurantId);
+    const { total_count } = await select.clearSelect()
+      .select(sql<string>`count(*)`.as("total_count")).executeTakeFirstOrThrow();
+    const totalPages = Math.max(1, Math.ceil(Number(total_count) / query.limit));
     if (query.cursor) {
       const cursor = decodeKeysetCursor(query.cursor);
       select = select.where(sql<boolean>`(created_at,id) < (${cursor.timestamp}::timestamptz,${cursor.id}::uuid)`);
@@ -41,7 +44,7 @@ export class BranchesService {
     const hasMore = result.length > query.limit;
     const rows = result.slice(0, query.limit);
     const last = rows.at(-1);
-    return { data: rows.map(serialize), meta: { hasMore, nextCursor: hasMore && last
+    return { data: rows.map(serialize), meta: { hasMore, totalPages, nextCursor: hasMore && last
       ? encodeKeysetCursor({ timestamp: last.cursor_timestamp, id: last.id }) : null } };
   }
 

@@ -215,7 +215,7 @@ export class SubscriptionsService {
   }
 
   /** Globally paginated subscriptions, with names joined in the database. */
-  async list(query: ListSubscriptionsQueryDto): Promise<{ data: SubscriptionListItemDto[]; meta: { nextCursor: string | null; hasMore: boolean } }> {
+  async list(query: ListSubscriptionsQueryDto): Promise<{ data: SubscriptionListItemDto[]; meta: { nextCursor: string | null; hasMore: boolean; totalPages: number } }> {
     let builder = this.database.db.selectFrom("subscriptions as s")
       .innerJoin("restaurants as r", "r.id", "s.restaurant_id")
       .innerJoin("plans as p", "p.id", "s.plan_id")
@@ -224,6 +224,9 @@ export class SubscriptionsService {
     if (query.restaurantId) builder = builder.where("s.restaurant_id", "=", query.restaurantId);
     if (query.planId) builder = builder.where("s.plan_id", "=", query.planId);
     if (query.status) builder = builder.where("s.status", "=", query.status);
+    const { total_count } = await builder.clearSelect()
+      .select(sql<string>`count(*)`.as("total_count")).executeTakeFirstOrThrow();
+    const totalPages = Math.max(1, Math.ceil(Number(total_count) / query.limit));
     if (query.cursor) {
       let cursor: { timestamp: string; id: string };
       try {
@@ -241,7 +244,7 @@ export class SubscriptionsService {
     const last = page.at(-1);
     return {
       data: page.map(row => { const view = serialize(row); return { ...view, canOperate: view.canOperate && row.restaurant_active, restaurantName: row.restaurant_name, planName: row.plan_name }; }),
-      meta: { hasMore, nextCursor: hasMore && last ? Buffer.from(JSON.stringify({
+      meta: { hasMore, totalPages, nextCursor: hasMore && last ? Buffer.from(JSON.stringify({
         timestamp: last.cursor_timestamp, id: last.id,
       })).toString("base64url") : null },
     };

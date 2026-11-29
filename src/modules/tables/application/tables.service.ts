@@ -50,6 +50,9 @@ export class TablesService {
     await ownerBranch(this.database.db, principal, branchId);
     let qb = this.database.db.selectFrom("restaurant_tables")
       .selectAll().where("branch_id", "=", branchId).where("archived_at", "is", null);
+    const { total_count } = await qb.clearSelect()
+      .select(sql<string>`count(*)`.as("total_count")).executeTakeFirstOrThrow();
+    const totalPages = Math.max(1, Math.ceil(Number(total_count) / query.limit));
     if (query.cursor) {
       const cursor = decodeDisplayCursor(query.cursor);
       qb = qb.where(sql<boolean>`(sort_order,id) > (${cursor.sortOrder}::int,${cursor.id}::uuid)`);
@@ -60,7 +63,7 @@ export class TablesService {
     const page = rows.slice(0, query.limit);
     const last = page.at(-1);
     return { data: page.map(toTableDto), meta: {
-      hasMore, nextCursor: hasMore && last
+      hasMore, totalPages, nextCursor: hasMore && last
         ? encodeDisplayCursor({ sortOrder: last.sort_order, id: last.id }) : null,
     } };
   }

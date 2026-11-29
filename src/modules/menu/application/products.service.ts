@@ -67,6 +67,9 @@ export class ProductsService {
       .where("branch_id", "=", branchId).where("archived_at", "is", null);
     if (query.categoryId) select = select.where("category_id", "=", query.categoryId);
     if (query.search) select = select.where(sql<boolean>`position(lower(${query.search}) in lower(name)) > 0`);
+    const { total_count } = await select.clearSelect()
+      .select(sql<string>`count(*)`.as("total_count")).executeTakeFirstOrThrow();
+    const totalPages = Math.max(1, Math.ceil(Number(total_count) / query.limit));
     if (query.cursor) {
       const cursor = decodeDisplayCursor(query.cursor);
       select = select.where(sql<boolean>`(sort_order,id) > (${cursor.sortOrder}::int,${cursor.id}::uuid)`);
@@ -78,7 +81,7 @@ export class ProductsService {
     const images = await imagesForProducts(this.database.db, page.map((p) => p.id), this.config.mediaStorage?.publicOrigin);
     const last = page.at(-1);
     return { data: page.map((p) => productDto(p, images.get(p.id) ?? [])),
-      meta: { hasMore, nextCursor: hasMore && last
+      meta: { hasMore, totalPages, nextCursor: hasMore && last
         ? encodeDisplayCursor({ sortOrder: last.sort_order, id: last.id }) : null } };
   }
 

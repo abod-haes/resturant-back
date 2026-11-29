@@ -17,7 +17,7 @@ import type {
 
 interface ListPage {
   data: RestaurantSummaryDto[];
-  meta: { nextCursor: string | null; hasMore: boolean };
+  meta: { nextCursor: string | null; hasMore: boolean; totalPages: number };
 }
 
 interface CursorValue {
@@ -172,6 +172,9 @@ export class RestaurantAdminService {
       // Parameters are bound; percent and underscore are treated as literal search characters.
       select = select.where(sql<boolean>`position(lower(${query.search}) in lower(${sql.ref("restaurants.name")})) > 0`);
     }
+    const { total_count } = await select.clearSelect()
+      .select(sql<string>`count(*)`.as("total_count")).executeTakeFirstOrThrow();
+    const totalPages = Math.max(1, Math.ceil(Number(total_count) / query.limit));
     if (query.cursor) {
       const cursor = parseCursor(query.cursor);
       select = select.where(sql<boolean>`(restaurants.created_at, restaurants.id) < (${cursor.timestamp}::timestamptz, ${cursor.id}::uuid)`);
@@ -187,7 +190,7 @@ export class RestaurantAdminService {
     const nextCursor = hasMore && last
       ? Buffer.from(JSON.stringify({ timestamp: last.cursor_timestamp, id: last.id })).toString("base64url")
       : null;
-    return { data: page.map(row => toSummary(row, this.config.mediaStorage?.publicOrigin)), meta: { nextCursor, hasMore } };
+    return { data: page.map(row => toSummary(row, this.config.mediaStorage?.publicOrigin)), meta: { nextCursor, hasMore, totalPages } };
   }
 
   async get(id: string): Promise<RestaurantDetailsDto> {

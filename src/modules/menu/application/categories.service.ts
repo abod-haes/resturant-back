@@ -44,6 +44,9 @@ export class CategoriesService {
     if (query.search) {
       select = select.where(sql<boolean>`position(lower(${query.search}) in lower(name)) > 0`);
     }
+    const { total_count } = await select.clearSelect()
+      .select(sql<string>`count(*)`.as("total_count")).executeTakeFirstOrThrow();
+    const totalPages = Math.max(1, Math.ceil(Number(total_count) / query.limit));
     if (query.cursor) {
       const cursor = decodeDisplayCursor(query.cursor);
       select = select.where(sql<boolean>`(sort_order,id) > (${cursor.sortOrder}::int,${cursor.id}::uuid)`);
@@ -53,7 +56,7 @@ export class CategoriesService {
     const hasMore = rows.length > query.limit;
     const page = rows.slice(0, query.limit);
     const last = page.at(-1);
-    return { data: page.map(row => categoryDto(row, this.config.mediaStorage?.publicOrigin)), meta: { hasMore,
+    return { data: page.map(row => categoryDto(row, this.config.mediaStorage?.publicOrigin)), meta: { hasMore, totalPages,
       nextCursor: hasMore && last ? encodeDisplayCursor({ sortOrder: last.sort_order, id: last.id }) : null } };
   }
 

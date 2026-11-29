@@ -90,6 +90,9 @@ export class PlatformAdminService {
     if (input.search) {
       query = query.where(sql<boolean>`(position(lower(${input.search}) in lower(username)) > 0 OR position(lower(${input.search}) in lower(display_name)) > 0)`);
     }
+    const { total_count } = await query.clearSelect()
+      .select(sql<string>`count(*)`.as("total_count")).executeTakeFirstOrThrow();
+    const totalPages = Math.max(1, Math.ceil(Number(total_count) / input.limit));
     if (input.cursor) {
       const cursor = decodeKeysetCursor(input.cursor);
       query = query.where(sql<boolean>`(created_at, id) < (${cursor.timestamp}::timestamptz, ${cursor.id}::uuid)`);
@@ -102,7 +105,7 @@ export class PlatformAdminService {
     return {
       data: page.map(toDto),
       meta: {
-        hasMore,
+        hasMore, totalPages,
         nextCursor: hasMore && last
           ? encodeKeysetCursor({ timestamp: last.cursor_timestamp, id: last.id }) : null,
       },
