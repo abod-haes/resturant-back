@@ -219,10 +219,12 @@ describe("Tables/QR: tenant, quota, rotation and printable PDF (PostgreSQL)", ()
     expect(list.status).toBe(200);
     expect(list.body.data).toHaveLength(1);
     expect(list.body.meta.hasMore).toBe(true);
+    expect(list.body.meta.totalPages).toBe(3);
     const next = await request(app.getHttpServer()).get(route("tables") + "?limit=1&cursor=" +
       encodeURIComponent(list.body.meta.nextCursor)).set(owner());
     expect(next.status).toBe(200);
     expect(next.body.data[0].id).not.toBe(list.body.data[0].id);
+    expect(next.body.meta.totalPages).toBe(3);
     expect((await request(app.getHttpServer()).post(route("tables")).set(owner())
       .send({ areaId, label: "Quota bypass" })).status).toBe(403);
   });

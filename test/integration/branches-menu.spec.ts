@@ -182,10 +182,12 @@ describe("Branches, categories, products and independent menu copy (PostgreSQL)"
     expect(listed.status).toBe(200);
     expect(listed.body.data).toHaveLength(1);
     expect(listed.body.meta.hasMore).toBe(true);
+    expect(listed.body.meta.totalPages).toBeGreaterThan(1);
     const page2 = await request(app.getHttpServer()).get("/api/v1/owner/branches?limit=1&cursor=" +
       encodeURIComponent(listed.body.meta.nextCursor)).set(ownerAuth());
     expect(page2.status).toBe(200);
     expect(page2.body.data[0].id).not.toBe(listed.body.data[0].id);
+    expect(page2.body.meta.totalPages).toBe(listed.body.meta.totalPages);
   });
 
   it("creates category and product only with a branch currency and matching category", async () => {
@@ -347,6 +349,7 @@ describe("Branches, categories, products and independent menu copy (PostgreSQL)"
       const firstData = url.includes("/owner/") ? first.body.data : first.body.data.products;
       expect(firstData[0].id).toBe(productA);
       expect(first.body.meta.hasMore).toBe(true);
+      if (url.includes("/owner/")) expect(first.body.meta.totalPages).toBeGreaterThan(1);
       const next = await read(url + "?limit=1&cursor=" + encodeURIComponent(first.body.meta.nextCursor));
       expect(next.status).toBe(200);
       const nextData = url.includes("/owner/") ? next.body.data : next.body.data.products;
