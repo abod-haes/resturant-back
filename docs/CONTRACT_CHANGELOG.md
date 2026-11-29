@@ -1,3 +1,6 @@
+## v0.12.2 — Public menu progressive loading
+Add optional `categoryId` to the public product query and `productCount` / `coverImageUrl` to public category responses. Counts include published sold-out items, exclude hidden/archived items and remain branch-scoped; cover is the first ordered image of a published product. Existing consumers and cursor semantics remain compatible. No migration. Runtime Swagger export and integration checks remain required.
+
 ## v0.12.1 — Dashboard pagination page count (proposed)
 Add optional `meta.totalPages` to admin restaurant, plan, subscription and platform-admin lists, and owner branch, category, product, table, employee, call history and alert lists. Counts use the authorized, filtered query before applying the opaque cursor, at the requested limit; empty results use one page. Existing cursors and `hasMore` remain unchanged. Employee/public feeds are unchanged. This extension provides the actual last page number; it does not introduce random-access page navigation. Runtime Swagger export, contract fixture regeneration, tests and dashboard integration must be verified before release.
 

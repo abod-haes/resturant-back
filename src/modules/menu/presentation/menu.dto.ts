@@ -16,6 +16,10 @@ export class OwnerProductListQueryDto extends MenuPageDto {
   @ApiPropertyOptional({ format: "uuid", description: "Filter products by category within the selected branch" })
   @IsOptional() @IsUUID("4") categoryId?: string;
 }
+export class PublicProductListQueryDto extends MenuPageDto {
+  @ApiPropertyOptional({ format: "uuid", description: "Published products in this branch category only" })
+  @IsOptional() @IsUUID("4") categoryId?: string;
+}
 export class MenuPageMetaDto {
   @ApiProperty({ nullable: true }) nextCursor!: string | null;
   @ApiProperty() hasMore!: boolean;
@@ -48,6 +52,14 @@ export class CategoryDto {
   @ApiProperty() sortOrder!: number;
   @ApiProperty() isActive!: boolean;
   @ApiProperty({ format: "date-time" }) createdAt!: string;
+}
+export class PublicCategoryDto extends CategoryDto {
+  @ApiProperty({ type: Number, minimum: 0 }) productCount!: number;
+  @ApiProperty({ type: String, nullable: true, description: "First published product image in this category, if available" }) coverImageUrl!: string | null;
+}
+export class PublicCategoryListDto {
+  @ApiProperty({ type: [PublicCategoryDto] }) data!: PublicCategoryDto[];
+  @ApiProperty({ type: MenuPageMetaDto }) meta!: MenuPageMetaDto;
 }
 export class CategoryResponseDto { @ApiProperty({ type: CategoryDto }) data!: CategoryDto; }
 export class CategoryListDto {

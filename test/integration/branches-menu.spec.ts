@@ -273,8 +273,16 @@ describe("Branches, categories, products and independent menu copy (PostgreSQL)"
       .get("/api/v1/public/menu/" + page.body.data.branch.slug + "/categories");
     expect(categoryList.status).toBe(200);
     expect(categoryList.body.data).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: categoryA }),
+      expect.objectContaining({ id: categoryA, productCount: 1 }),
     ]));
+    const filtered = await request(app.getHttpServer()).get("/api/v1/public/menu/" + page.body.data.branch.slug)
+      .query({ categoryId: categoryA, limit: 1 });
+    expect(filtered.status).toBe(200);
+    expect(filtered.body.data.products).toEqual([expect.objectContaining({ id: productA, categoryId: categoryA })]);
+    const absent = await request(app.getHttpServer()).get("/api/v1/public/menu/" + page.body.data.branch.slug)
+      .query({ categoryId: "123e4567-e89b-42d3-a456-426614174000" });
+    expect(absent.status).toBe(200);
+    expect(absent.body.data.products).toHaveLength(0);
     const hidden = await request(app.getHttpServer()).patch("/api/v1/owner/branches/" + branchA + "/products/" + productA)
       .set(ownerAuth()).send({ isVisible: false, isSoldOut: false });
     expect(hidden.status).toBe(200);

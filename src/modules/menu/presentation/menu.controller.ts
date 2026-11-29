@@ -12,7 +12,7 @@ import { PublicMenuService } from "../application/public-menu.service";
 import {
   CategoryListDto, CategoryResponseDto, CopyMenuDto, CopyMenuResponseDto, CreateCategoryDto,
   CreateProductDto, MenuPageDto, PatchCategoryDto, PatchProductDto,
-  OwnerProductListQueryDto, ProductListDto, ProductResponseDto, PublicMenuResponseDto, PublicRestaurantResponseDto, PublicRestaurantIdentityResponseDto,
+  OwnerProductListQueryDto, PublicProductListQueryDto, PublicCategoryListDto, ProductListDto, ProductResponseDto, PublicMenuResponseDto, PublicRestaurantResponseDto, PublicRestaurantIdentityResponseDto,
 } from "./menu.dto";
 
 function principal(req: AuthenticatedRequest) {
@@ -121,11 +121,11 @@ export class PublicMenuController {
   }
   @Get(":slug") @ApiOperation({ summary: "Paginated public catalog, without table call credentials" })
   @ApiOkResponse({ type: PublicMenuResponseDto })
-  async list(@Param("slug") slug: string, @Query() query: MenuPageDto, @Headers("origin") origin: string | undefined): Promise<PublicMenuResponseDto> {
+  async list(@Param("slug") slug: string, @Query() query: PublicProductListQueryDto, @Headers("origin") origin: string | undefined): Promise<PublicMenuResponseDto> {
     return this.service.list(slug, query, origin);
   }
-  @Get(":slug/categories") @ApiOkResponse({ type: CategoryListDto })
-  async categories(@Param("slug") slug: string, @Query() query: MenuPageDto, @Headers("origin") origin: string | undefined): Promise<CategoryListDto> {
+  @Get(":slug/categories") @ApiOkResponse({ type: PublicCategoryListDto })
+  async categories(@Param("slug") slug: string, @Query() query: MenuPageDto, @Headers("origin") origin: string | undefined): Promise<PublicCategoryListDto> {
     return this.service.categories(slug, query, origin);
   }
 }

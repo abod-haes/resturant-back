@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Restaurant Platform API
-  version: 0.12.1-draft
+  version: 0.12.2-draft
   description: "Versioned reference with all 102 implemented HTTP path/method pairs, checked against executable Nest Swagger. Some response schemas are summary-only; for exact DTO types use runtime /api/docs-json or the generated CI OpenAPI artifact."
 servers:
   - url: /api/v1
@@ -2426,6 +2426,10 @@ paths:
         - in: query
           name: search
           schema: { type: string, maxLength: 100 }
+        - in: query
+          name: categoryId
+          schema: { type: string, format: uuid }
+          description: Restrict published products to a category in the resolved branch. Use the same category for subsequent cursors.
       responses:
         '200': { description: Restaurant, branch, page of products and associated page categories }
         '403': { description: SUBSCRIPTION_INACTIVE or PLAN_FEATURE_DISABLED }
@@ -2450,7 +2454,7 @@ paths:
           name: search
           schema: { type: string, maxLength: 100 }
       responses:
-        '200': { description: Published category page }
+        '200': { description: Published category page including productCount (nonnegative integer) and coverImageUrl (nullable string) for each category }
         '403': { description: Subscription not operational }
 
   /admin/platform-admins:

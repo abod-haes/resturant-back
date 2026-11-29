@@ -7,7 +7,7 @@ import { sql } from "kysely";
 import { DatabaseService } from "../../../database/database.service";
 import { decodeDisplayCursor, encodeDisplayCursor } from "../../../common/pagination/keyset";
 import { requireOperationalEntitlements } from "../../../common/subscription/operational-entitlement";
-import type { CategoryDto, MenuPageDto, PublicMenuDto, PublicRestaurantDto, PublicRestaurantIdentityDto } from "../presentation/menu.dto";
+import type { PublicCategoryDto, MenuPageDto, PublicProductListQueryDto, PublicMenuDto, PublicRestaurantDto, PublicRestaurantIdentityDto } from "../presentation/menu.dto";
 import { categoryDto } from "./categories.service";
 import { imagesForProducts, productDto } from "./products.service";
 
@@ -64,12 +64,34 @@ export class PublicMenuService {
     const hasMore = result.length > query.limit;
     const rows = result.slice(0, query.limit);
     const last = rows.at(-1);
-    const data: CategoryDto[] = rows.map(row => categoryDto(row, this.config.mediaStorage?.publicOrigin));
+    const ids = rows.map(row => row.id);
+    const products = this.database.db.selectFrom("products")
+      .where("products.branch_id", "=", branch.id).where("products.archived_at", "is", null)
+      .where("products.is_visible", "=", true);
+    const [counts, covers] = ids.length ? await Promise.all([
+      products.where("products.category_id", "in", ids)
+        .select("products.category_id").select(sql<string>`count(*)`.as("product_count"))
+        .groupBy("products.category_id").execute(),
+      products.where("products.category_id", "in", ids)
+        .innerJoin("product_images", "product_images.product_id", "products.id")
+        .where("product_images.restaurant_id", "=", branch.restaurant_id)
+        .select(["products.category_id", "product_images.url"])
+        .distinctOn("products.category_id").orderBy("products.category_id")
+        .orderBy("products.sort_order").orderBy("products.id")
+        .orderBy("product_images.sort_order").orderBy("product_images.id").execute(),
+    ]) : [[], []] as const;
+    const countById = new Map(counts.map(row => [row.category_id, Number(row.product_count)]));
+    const coverById = new Map(covers.map(row => [row.category_id, row.url]));
+    const data: PublicCategoryDto[] = rows.map(row => ({
+      ...categoryDto(row, this.config.mediaStorage?.publicOrigin),
+      productCount: countById.get(row.id) ?? 0,
+      coverImageUrl: coverById.get(row.id) ?? null,
+    }));
     return { data, meta: { hasMore, nextCursor: hasMore && last
       ? encodeDisplayCursor({ sortOrder: last.sort_order, id: last.id }) : null } };
   }
 
-  async list(slug: string, query: MenuPageDto, origin?: string): Promise<{ data: PublicMenuDto; meta: { hasMore: boolean; nextCursor: string | null } }> {
+  async list(slug: string, query: PublicProductListQueryDto, origin?: string): Promise<{ data: PublicMenuDto; meta: { hasMore: boolean; nextCursor: string | null } }> {
     const branch = await this.resolveBranch(slug, origin);
     let select = this.database.db.selectFrom("products")
       .innerJoin("categories", (join) => join.onRef("categories.id", "=", "products.category_id")
@@ -78,6 +100,7 @@ export class PublicMenuService {
       .where("products.branch_id", "=", branch.id).where("products.archived_at", "is", null)
       .where("products.is_visible", "=", true)
       .where("categories.archived_at", "is", null).where("categories.is_active", "=", true);
+    if (query.categoryId) select = select.where("products.category_id", "=", query.categoryId);
     if (query.search) select = select.where(sql<boolean>`position(lower(${query.search}) in lower(products.name)) > 0`);
     if (query.cursor) {
       const cursor = decodeDisplayCursor(query.cursor);
