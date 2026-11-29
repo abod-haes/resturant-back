@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Restaurant Platform API
-  version: 0.12.0-draft
+  version: 0.12.1-draft
   description: "Versioned reference with all 102 implemented HTTP path/method pairs, checked against executable Nest Swagger. Some response schemas are summary-only; for exact DTO types use runtime /api/docs-json or the generated CI OpenAPI artifact."
 servers:
   - url: /api/v1
@@ -58,6 +58,7 @@ components:
       properties:
         nextCursor: { type: [string, "null"] }
         hasMore: { type: boolean }
+        totalPages: { type: integer, minimum: 1, description: "Optional total page count for filtered dashboard lists at the requested limit." }
     RestaurantBranding:
       type: object
       properties:

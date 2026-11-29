@@ -1,3 +1,6 @@
+## v0.12.1 — Dashboard pagination page count (proposed)
+Add optional `meta.totalPages` to admin restaurant, plan, subscription and platform-admin lists, and owner branch, category, product, table, employee, call history and alert lists. Counts use the authorized, filtered query before applying the opaque cursor, at the requested limit; empty results use one page. Existing cursors and `hasMore` remain unchanged. Employee/public feeds are unchanged. This extension provides the actual last page number; it does not introduce random-access page navigation. Runtime Swagger export, contract fixture regeneration, tests and dashboard integration must be verified before release.
+
 ## v1.2.0 demo seed harmonization — 2026-11-20 (no HTTP contract change)
 Synced in-memory reference fixture data across backend, dashboard monorepo, customer and employee mobile: now includes the additional no-staff hookah call and owner alert with linked callId. The fixture remains mock-only: text identifiers and simplified UI fields are NOT backend DTOs; executable Swagger and v1.4-v1.12 contract fixtures are the source for live transport. No DB seeding behavior or production API is modified.
 
