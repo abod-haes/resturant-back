@@ -61,7 +61,7 @@ export class BranchesService {
   async create(principal: AuthPrincipal, body: BranchCreateDto, requestId?: string): Promise<BranchDto> {
     const restaurantId = tenantId(principal);
     return this.database.db.transaction().execute(async (trx) => {
-      const restaurant = await trx.selectFrom("restaurants").select("id")
+      const restaurant = await trx.selectFrom("restaurants").select(["id", "branch_mode"])
         .where("id", "=", restaurantId).forUpdate().executeTakeFirst();
       if (!restaurant) throw new NotFoundException("Restaurant not found");
       const entitlements = await requireOperationalEntitlements(trx, restaurantId);
@@ -69,6 +69,10 @@ export class BranchesService {
         .select(sql<number>`count(*)::int`.as("total"))
         .where("restaurant_id", "=", restaurantId).executeTakeFirstOrThrow();
       // Count every branch, including disabled ones, so limits cannot be bypassed by toggling visibility.
+      if (restaurant.branch_mode === "single" && count.total >= 1) {
+        throw new ConflictException({ code: "SINGLE_BRANCH_LIMIT_REACHED",
+          message: "Single branch restaurants cannot register a second branch" });
+      }
       if (count.total >= entitlements.maxBranches) {
         throw new ForbiddenException({ code: "PLAN_LIMIT_REACHED", message: "Maximum branches for plan reached" });
       }
@@ -101,6 +105,16 @@ export class BranchesService {
         .where("id", "=", branchId).where("restaurant_id", "=", restaurantId)
         .forUpdate().executeTakeFirst();
       if (!existing) throw new NotFoundException("Branch not found");
+      // The restaurant lock serializes all branch state changes and mode changes.
+      if (body.isActive === false && existing.is_active) {
+        const otherActive = await trx.selectFrom("branches").select("id")
+          .where("restaurant_id", "=", restaurantId).where("is_active", "=", true)
+          .where("id", "!=", branchId).limit(1).executeTakeFirst();
+        if (!otherActive) {
+          throw new ConflictException({ code: "LAST_ACTIVE_BRANCH",
+            message: "The last active branch cannot be disabled" });
+        }
+      }
       if (body.currency && existing.currency && body.currency !== existing.currency) {
         const priced = await trx.selectFrom("products").select("id")
           .where("branch_id", "=", branchId).limit(1).executeTakeFirst();

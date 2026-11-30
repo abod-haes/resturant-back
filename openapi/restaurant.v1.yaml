@@ -1931,6 +1931,7 @@ paths:
         '403': { description: Subscription inactive }
     post:
       operationId: createOwnerBranch
+      description: Single mode permits at most one registered branch, including inactive branches; multi mode is limited by the active subscription. A legacy zero-branch restaurant can register its first branch.
       tags: [Owner branches]
       security: [{ bearerAuth: [] }]
       requestBody:
@@ -1946,7 +1947,8 @@ paths:
       responses:
         '201': { description: Branch created }
         '400': { description: Validation error }
-        '403': { description: PLAN_LIMIT_REACHED }
+        '403': { description: PLAN_LIMIT_REACHED or subscription inactive }
+        '409': { description: SINGLE_BRANCH_LIMIT_REACHED }
   /auth/login:
     post:
       operationId: authLogin
@@ -2143,6 +2145,7 @@ paths:
         '404': { description: Branch not in tenant }
     patch:
       operationId: updateOwnerBranch
+      description: The last active branch cannot be disabled; existing branch IDs and settings are preserved.
       tags: [Owner branches]
       security: [{ bearerAuth: [] }]
       requestBody:
@@ -2160,7 +2163,7 @@ paths:
         '200': { description: Updated branch }
         '400': { description: Invalid patch }
         '404': { description: Branch not found }
-        '409': { description: BRANCH_CURRENCY_IN_USE }
+        '409': { description: LAST_ACTIVE_BRANCH or BRANCH_CURRENCY_IN_USE }
   /owner/branches/{branchId}/categories:
     parameters:
       - in: path

@@ -172,8 +172,10 @@ describe("Branches, categories, products and independent menu copy (PostgreSQL)"
     const disabled = await request(app.getHttpServer()).patch("/api/v1/owner/branches/" + extraBranch)
       .set(ownerAuth()).send({ isActive: false });
     expect(disabled.status).toBe(200);
-    expect((await request(app.getHttpServer()).post("/api/v1/owner/branches")
-      .set(ownerAuth()).send({ name: "Limit escape" })).status).toBe(403);
+    const limitEscape = await request(app.getHttpServer()).post("/api/v1/owner/branches")
+      .set(ownerAuth()).send({ name: "Limit escape" });
+    expect(limitEscape.status).toBe(403);
+    expect(limitEscape.body.error.code).toBe("PLAN_LIMIT_REACHED");
     const reenabled = await request(app.getHttpServer()).patch("/api/v1/owner/branches/" + extraBranch)
       .set(ownerAuth()).send({ isActive: true });
     expect(reenabled.status).toBe(200);
@@ -188,6 +190,61 @@ describe("Branches, categories, products and independent menu copy (PostgreSQL)"
     expect(page2.status).toBe(200);
     expect(page2.body.data[0].id).not.toBe(listed.body.data[0].id);
     expect(page2.body.meta.totalPages).toBe(listed.body.meta.totalPages);
+  });
+
+  it("enforces single mode even with spare plan capacity and preserves the first branch", async () => {
+    const mode = await request(app.getHttpServer()).patch("/api/v1/admin/restaurants/" + restaurantB)
+      .set(adminAuth()).send({ branchMode: "single" });
+    expect(mode.status).toBe(200);
+    const create = () => request(app.getHttpServer()).post("/api/v1/owner/branches")
+      .set(ownerAuth(ownerB)).send({ name: "Forbidden second branch" });
+    const edit = (body: object) => request(app.getHttpServer()).patch("/api/v1/owner/branches/" + branchB)
+      .set(ownerAuth(ownerB)).send(body);
+    const rejected = await Promise.all([create(), create()]);
+    for (const result of rejected) {
+      expect(result.status).toBe(409);
+      expect(result.body.error.code).toBe("SINGLE_BRANCH_LIMIT_REACHED");
+    }
+    const last = await edit({ isActive: false, name: "Must not persist" });
+    expect(last.status).toBe(409);
+    expect(last.body.error.code).toBe("LAST_ACTIVE_BRANCH");
+    expect((await edit({ isActive: null })).status).toBe(400);
+    const renamed = await edit({ name: "Updated main branch" });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.data).toMatchObject({ id: branchB, name: "Updated main branch", isActive: true });
+    const list = await request(app.getHttpServer()).get("/api/v1/owner/branches").set(ownerAuth(ownerB));
+    expect(list.status).toBe(200);
+    expect(list.body.data).toEqual([expect.objectContaining({ id: branchB, isActive: true })]);
+    // Simulate a legacy inactive-only row, not a supported API state transition.
+    await pool.query("UPDATE branches SET is_active=false WHERE id=$1", [branchB]);
+    try {
+      const denied = await create();
+      expect(denied.status).toBe(409);
+      expect(denied.body.error.code).toBe("SINGLE_BRANCH_LIMIT_REACHED");
+      const restored = await edit({ isActive: true });
+      expect(restored.status).toBe(200);
+      expect(restored.body.data).toMatchObject({ id: branchB, isActive: true });
+    } finally {
+      await pool.query("UPDATE branches SET is_active=true WHERE id=$1", [branchB]);
+    }
+    expect((await pool.query("SELECT id FROM branches WHERE restaurant_id=$1", [restaurantB])).rows)
+      .toEqual([{ id: branchB }]);
+  });
+
+  it("serializes concurrent deactivation and never disables the last active multi branch", async () => {
+    const edit = (id: string, isActive: boolean) => request(app.getHttpServer())
+      .patch("/api/v1/owner/branches/" + id).set(ownerAuth()).send({ isActive });
+    try {
+      const results = await Promise.all([edit(branchA, false), edit(extraBranch, false)]);
+      expect(results.map(result => result.status).sort()).toEqual([200, 409]);
+      expect(results.find(result => result.status === 409)?.body.error.code).toBe("LAST_ACTIVE_BRANCH");
+      expect((await pool.query("SELECT count(*)::int AS n FROM branches WHERE restaurant_id=$1 AND is_active", [restaurantA])).rows[0].n).toBe(1);
+      const inactiveId = results[0].status === 200 ? branchA : extraBranch;
+      expect((await edit(inactiveId, false)).status).toBe(200);
+      expect((await edit(inactiveId, true)).status).toBe(200);
+    } finally {
+      await pool.query("UPDATE branches SET is_active=true WHERE restaurant_id=$1", [restaurantA]);
+    }
   });
 
   it("creates category and product only with a branch currency and matching category", async () => {

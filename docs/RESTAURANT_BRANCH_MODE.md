@@ -1,6 +1,6 @@
 # BR-01 — Restaurant branch mode
 
-Status: **BR-B01 verified; BR-B02 implementation pending verification. Do not deploy.**
+Status: **BR-B01/B02 verified; BR-B03 implementation pending verification. Do not deploy.**
 Baseline: e35d34084b77ee92bf6337e88bd0694dc47644d1 (`main`).
 Working branch: `feature/restaurant-branch-mode`.
 
@@ -74,3 +74,14 @@ Run 46468221218 at 310edf52d929dd3840866234dcbb91ba860c4a59: all 19 workflow ste
 Create and update accept optional branchMode single/multi; explicitly null or other values rejected. Create without mode uses multi for legacy compatibility; PATCH omission preserves current mode. Responses for create/list/detail/update always include branchMode. The original branchCount remains the active count. Existing platform admin roles retained; owner cannot update admin resources. No branch IDs regenerated. Mode persisted in atomic onboarding and audit metadata.
 
 An early downgrade guard under the existing restaurant row lock prevents switching to single unless exactly one registered and active branch exists. This is a safety prerequisite for accepting mode changes, not completion of BR-B03/B04: branch creation enforcement and last-active guard are pending, as are concurrency acceptance tests. Do not deploy intermediate code. Full CI pending.
+
+## BR-B02 acceptance
+
+Run 46469055291 at cc1ca9a6795e78a8b54b64100dcd877be832106d: all quality gates passed, 68 unit tests, 73 integration tests, 3 E2E and 2 deployment tests; focused migration 2/2. BR-B02 closed.
+
+## BR-B03 branch service
+
+- Existing owner create transaction now reads branch_mode under the same restaurant FOR UPDATE lock used by admin mode changes. Single mode rejects a second registered branch, including inactive branches, with 409 SINGLE_BRANCH_LIMIT_REACHED; a legacy zero-branch tenant can create its first branch if otherwise entitled. Multi continues to enforce the existing subscription cap with 403 PLAN_LIMIT_REACHED. Existing tenant and subscription authorization runs before mode/limit checks.
+- Existing patch transaction prevents an active-to-inactive transition when no other active tenant branch exists, in either mode, returning 409 LAST_ACTIVE_BRANCH. Already-inactive no-op and reactivation remain supported. Explicit null isActive is invalid input. Read/edit routes, IDs, currency guard, audit and other payloads retained.
+- Integration coverage added for single mode with spare plan capacity, inactive-only legacy rows, concurrent create denial, stable branch identity, atomic rejected patch, and concurrent multi branch disable (one success and one 409), with existing plan-limit checks retained.
+- BR-B04 concurrent mode transition acceptance and BR-B05 identity remain pending. Full CI required.
