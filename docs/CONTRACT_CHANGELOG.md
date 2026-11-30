@@ -1,3 +1,6 @@
+## BR-01 — Restaurant branch mode (unreleased, API v1)
+Add optional branchMode to admin restaurant create/update and required branchMode to create/list/detail responses; extend authenticated restaurant identity with branchMode and nullable defaultBranchId. Existing clients can omit mode on create (multi) or update (preserve). Single mode limits registered branches, and last-active/downgrade guards return stable 409 codes. Preserve existing branchId endpoints and branding PATCH response. No new routes; canonical OpenAPI draft version remains 0.12.2-draft pending release approval. See RESTAURANT_BRANCH_MODE.md.
+
 ## v0.12.2 — Public menu progressive loading
 Add optional `categoryId` to the public product query and `productCount` / `coverImageUrl` to public category responses. Counts include published sold-out items, exclude hidden/archived items and remain branch-scoped; cover is the first ordered image of a published product. Existing consumers and cursor semantics remain compatible. No migration. Runtime Swagger export and integration checks remain required.
 

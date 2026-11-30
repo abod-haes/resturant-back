@@ -101,4 +101,44 @@ for (const alert of mockSeed.ownerAlerts) {
   }
 }
 
+// BR-01: fail if the mode/default or representative error contracts drift.
+const onboarding = JSON.parse(readFileSync("mocks/contracts/restaurant-onboarding-v1.4.json", "utf8"));
+const identity = JSON.parse(readFileSync("mocks/contracts/restaurant-identity-v1.json", "utf8"));
+const branchMenu = JSON.parse(readFileSync("mocks/contracts/branch-menu-v1.6.json", "utf8"));
+const modeValues = ["single", "multi"];
+function assertContract(condition, message) {
+  if (!condition) throw new Error("BR-01 contract: " + message);
+}
+const schemas = doc.components.schemas;
+const createMode = doc.paths["/admin/restaurants"].post.requestBody.content["application/json"].schema.properties.branchMode;
+const patchMode = doc.paths["/admin/restaurants/{id}"].patch.requestBody.content["application/json"].schema.properties.branchMode;
+for (const mode of [createMode, patchMode, schemas.RestaurantSummary.properties.branchMode, schemas.AuthenticatedRestaurantIdentity.properties.branchMode]) {
+  assertContract(JSON.stringify(mode.enum) === JSON.stringify(modeValues), "mode enum drift");
+}
+assertContract(createMode.default === "multi" && patchMode.default === undefined, "legacy mode defaults");
+assertContract(schemas.RestaurantSummary.required.includes("branchMode"), "summary mode required");
+assertContract(schemas.AuthenticatedRestaurantIdentity.required.includes("branchMode") &&
+  schemas.AuthenticatedRestaurantIdentity.required.includes("defaultBranchId") &&
+  schemas.AuthenticatedRestaurantIdentity.properties.defaultBranchId.type.includes("null"), "identity mode and nullable default required");
+assertContract(!schemas.RestaurantBrandingIdentity.required.includes("branchMode"), "branding PATCH remains compatible");
+assertContract(onboarding.request.branchMode === "single" && onboarding.createdResponse.data.branchMode === "single" &&
+  onboarding.detailResponse.data.initialBranch.id === onboarding.createdResponse.data.branchId &&
+  onboarding.updatedResponse.data.branchMode === "multi" &&
+  onboarding.updatedResponse.data.initialBranch.id === onboarding.createdResponse.data.branchId, "onboarding fixtures");
+for (const key of ["owner", "ownerSingle", "employeePendingDomain", "ownerWithoutActiveBranch"]) {
+  const data = identity[key].data;
+  assertContract(modeValues.includes(data.branchMode) && Object.hasOwn(data, "defaultBranchId"), "identity fixture " + key);
+}
+assertContract(identity.ownerWithoutActiveBranch.data.defaultBranchId === null, "null default fixture");
+for (const restaurant of mockSeed.restaurants) {
+  const branches = mockSeed.branches.filter(branch => branch.restaurantId === restaurant.id);
+  assertContract(restaurant.branchMode === (branches.length > 1 ? "multi" : "single") &&
+    branches.some(branch => branch.id === restaurant.defaultBranchId), "mock branch scope " + restaurant.id);
+}
+for (const [code, status] of [["SINGLE_BRANCH_LIMIT_REACHED",409],["LAST_ACTIVE_BRANCH",409],["PLAN_LIMIT_REACHED",403],["FORBIDDEN",403],["NOT_FOUND",404]]) {
+  const example = branchMenu.branchModeErrors[code];
+  assertContract(example.status === status && example.response.error.code === code &&
+    typeof example.response.requestId === "string", "error fixture " + code);
+}
+assertContract(onboarding.modeConflictResponse.error.code === "BRANCH_MODE_CONFLICT", "mode conflict fixture");
 console.log("OpenAPI and versioned fixtures OK (" + ops.size + " operations)");

@@ -42,7 +42,9 @@
       "slug": "yasmin",
       "status": "active",
       "ownerId": "owner-1",
-      "defaultRoutingMode": "department"
+      "defaultRoutingMode": "department",
+      "branchMode": "multi",
+      "defaultBranchId": "branch-1"
     },
     {
       "id": "rest-2",
@@ -50,7 +52,9 @@
       "slug": "ward",
       "status": "active",
       "ownerId": "owner-2",
-      "defaultRoutingMode": "all"
+      "defaultRoutingMode": "all",
+      "branchMode": "single",
+      "defaultBranchId": "branch-3"
     }
   ],
   "subscriptions": [

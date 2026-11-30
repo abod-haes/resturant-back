@@ -34,3 +34,6 @@ erDiagram
 - Shift auto-end configurable, active shift uniqueness per employee.
 - Outbox entries written in same DB transaction as accepted service call.
 - Tenant scope and subscription validation on every protected operation.
+
+## BR-01 branch mode
+restaurants.branch_mode is NOT NULL, checked single/multi. Migration classifies existing registered branch counts including inactive: 0/1 single, 2+ multi. SQL default multi preserves legacy writes. No new table or changed FK. API transactions serialize mode/branch changes on the restaurant row; single mode has at most one registered branch, and active-to-inactive mutations cannot disable the final active branch. Existing zero/inactive-only legacy tenants are not silently repaired.

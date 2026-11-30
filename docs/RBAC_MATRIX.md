@@ -6,6 +6,8 @@ Scope: GLOBAL, RESTAURANT, BRANCH, OWN_RESOURCE. Backend checks role + resource 
 |---|---|---|---|---|---|
 | Create/manage platform admins | allow | deny | deny | deny | deny |
 | Create restaurants/owners | allow | allow | deny | deny | deny |
+| Set restaurant branch mode | allow | allow | deny | deny | deny |
+| Read authenticated restaurant identity | deny | deny | own restaurant | own restaurant; assigned branch only | deny |
 | Plans/subscription manual activation | allow | allow | deny | deny | deny |
 | Platform audit logs | allow | allow (policy-limited) | deny | deny | deny |
 | Owner branches/settings | support only (audited) | support only (audited) | own restaurant | deny | deny |

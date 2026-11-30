@@ -59,5 +59,57 @@
       "nextCursor": null,
       "hasMore": false
     }
+  },
+  "branchModeErrors": {
+    "SINGLE_BRANCH_LIMIT_REACHED": {
+      "status": 409,
+      "response": {
+        "error": {
+          "code": "SINGLE_BRANCH_LIMIT_REACHED",
+          "message": "Single branch restaurants cannot register a second branch"
+        },
+        "requestId": "example-branch-error"
+      }
+    },
+    "LAST_ACTIVE_BRANCH": {
+      "status": 409,
+      "response": {
+        "error": {
+          "code": "LAST_ACTIVE_BRANCH",
+          "message": "The last active branch cannot be disabled"
+        },
+        "requestId": "example-branch-error"
+      }
+    },
+    "PLAN_LIMIT_REACHED": {
+      "status": 403,
+      "response": {
+        "error": {
+          "code": "PLAN_LIMIT_REACHED",
+          "message": "Maximum branches for plan reached"
+        },
+        "requestId": "example-branch-error"
+      }
+    },
+    "FORBIDDEN": {
+      "status": 403,
+      "response": {
+        "error": {
+          "code": "FORBIDDEN",
+          "message": "Insufficient permissions"
+        },
+        "requestId": "example-branch-error"
+      }
+    },
+    "NOT_FOUND": {
+      "status": 404,
+      "response": {
+        "error": {
+          "code": "NOT_FOUND",
+          "message": "Branch not found"
+        },
+        "requestId": "example-branch-error"
+      }
+    }
   }
 }

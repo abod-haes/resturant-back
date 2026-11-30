@@ -1,6 +1,6 @@
 # BR-01 — Restaurant branch mode
 
-Status: **BR-B01–B06 verified; BR-B07 error and authorization verification pending. Do not deploy.**
+Status: **BR-B01–B07 verified; BR-B08 contract and handoff verification pending. Do not deploy.**
 Baseline: e35d34084b77ee92bf6337e88bd0694dc47644d1 (`main`).
 Working branch: `feature/restaurant-branch-mode`.
 
@@ -121,3 +121,11 @@ Run 46472584229 at 0c81b74c815f1c3a7dbf5f79e3ac46b99f439679: all quality gates p
 ## BR-B07 error and authorization contract
 
 Keep the shared HTTP error envelope and status mapping unchanged. Only platform admins may create restaurants or change branch mode, including direct calls to the shared admin service; the existing owner branding-only path remains supported. BranchesService independently requires an authenticated owner scope. HTTP regression coverage asserts exact SINGLE_BRANCH_LIMIT_REACHED, BRANCH_MODE_CONFLICT, LAST_ACTIVE_BRANCH (409), PLAN_LIMIT_REACHED and FORBIDDEN (403), NOT_FOUND (404), rejected unknown mode fields (400), requestId/header correlation and no branch/mode/audit mutation on denied requests. Employee mobile and browser mode/branch mutations are denied. Full CI pending.
+
+## BR-B07 acceptance
+
+Run 46480415858 at 0231fc9bdb80c78d3eaf92c9dd73835a8832529a: all quality gates passed; unit 68/68, integration 80/80, E2E 4/4, deployment 2/2, focused migration 2/2. BR-B07 closed.
+
+## BR-B08 contracts and frontend handoff
+
+Updated PRD, ERD, RBAC, API contract, changelog and admin/owner handoffs. Extended mock fixtures and contract check for enum/default/nullable identity/errors, preserving mock schema versions and API v1 (draft version unchanged until release approval). The frontend must select branch only in Settings for multi and hide branch selection/management for single; do not infer mode from branchCount. Client cache isolation and null recovery documented. No client repositories edited. Full CI pending.
