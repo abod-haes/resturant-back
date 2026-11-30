@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Restaurant Platform API
   version: 0.12.2-draft
-  description: "Versioned reference with all 102 implemented HTTP path/method pairs, checked against executable Nest Swagger. Some response schemas are summary-only; for exact DTO types use runtime /api/docs-json or the generated CI OpenAPI artifact."
+  description: "Versioned reference with all 107 implemented HTTP path/method pairs, checked against executable Nest Swagger. Some response schemas are summary-only; for exact DTO types use runtime /api/docs-json or the generated CI OpenAPI artifact."
 servers:
   - url: /api/v1
 components:
@@ -1056,6 +1056,35 @@ paths:
                   data: { $ref: '#/components/schemas/ManagedMedia' }
         '403': { description: Platform admin required }
         '404': { description: Restaurant not found }
+  /admin/restaurants/{restaurantId}/branding/logo/{id}:
+    delete:
+      operationId: discardRestaurantLogo
+      tags: [Platform restaurant branding]
+      security: [{ bearerAuth: [] }]
+      description: Delete an unused restaurant-owned image; referenced logos, category images and product images cannot be deleted.
+      parameters:
+        - { in: path, name: restaurantId, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Image deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [deleted]
+                    properties:
+                      deleted: { type: boolean, enum: [true] }
+        '400': { description: Invalid ID }
+        '401': { description: Authentication required }
+        '403': { description: Platform admin required }
+        '404': { description: Foreign or missing media asset }
+        '409': { description: MEDIA_IN_USE }
+        '503': { description: Storage unavailable or MEDIA_DELETE_PENDING }
   /owner/restaurant/branding/logo:
     post:
       operationId: uploadOwnerLogo
@@ -1082,6 +1111,34 @@ paths:
                   data: { $ref: '#/components/schemas/ManagedMedia' }
         '403': { description: Restaurant owner required }
         '404': { description: Restaurant not found }
+  /owner/restaurant/branding/logo/{id}:
+    delete:
+      operationId: discardOwnerLogo
+      tags: [Owner branding]
+      security: [{ bearerAuth: [] }]
+      description: Delete an unused restaurant-owned image; referenced logos, category images and product images cannot be deleted.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Image deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [deleted]
+                    properties:
+                      deleted: { type: boolean, enum: [true] }
+        '400': { description: Invalid ID }
+        '401': { description: Authentication required }
+        '403': { description: Restaurant owner required }
+        '404': { description: Foreign or missing media asset }
+        '409': { description: MEDIA_IN_USE }
+        '503': { description: Storage unavailable or MEDIA_DELETE_PENDING }
   /owner/restaurant/branding:
     patch:
       operationId: updateOwnerBranding

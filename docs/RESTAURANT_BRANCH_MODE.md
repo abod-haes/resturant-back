@@ -56,3 +56,11 @@ Run 46466668563: the focused migration job passed all steps (migration twice, ch
 - Repair malformed Web Push YAML pattern and remove duplicated older blocks, preserving the stricter expiration bounds.
 - Update obsolete deployment seed tests for the current Jubran script. The replacement seed is only executed against a newly created, disposable localhost test database, never against an existing operational database.
 - Run the full original verification sequence on the feature branch; do not change the original quality.yml. No test is skipped or marked as passing by override. Final verification remains pending.
+
+## Verification attempt 3 and Swagger parity correction
+
+Run 46467211256, commit 5e7d22c506be0e7dcd97c37ee36a6d4d4c742afb:
+- Migration, checksum, focused migration tests (2/2), architecture, typecheck, lint, build and contract parser (105 operations): PASS.
+- Unit tests: 68/68 PASS. Integration: 71/72 PASS; auth, subscription and call-history corrections verified.
+- The sole remaining failure is exact Swagger inventory parity: the existing DELETE logo routes for platform admins and owners were missing from the maintained YAML. Added documentation for both routes, including tenant scope, successful deletion, MEDIA_IN_USE and pending storage deletion. No runtime endpoint changes.
+- Full verification must rerun. E2E, runtime export and deployment tests were skipped by the preceding failed integration gate.
