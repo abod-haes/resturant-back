@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createECDH, createHash, randomBytes, randomUUID } from "node:crypto";
+import { firstValueFrom, timeout } from "rxjs";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { Pool } from "pg";
@@ -8,6 +9,10 @@ import { configureHttpApp } from "../../src/bootstrap";
 import { hashPassword } from "../../src/common/crypto/password";
 import { PUSH_GATEWAY, type PushGateway } from "../../src/modules/push/infrastructure/expo-push.gateway";
 import { PushDispatcherService } from "../../src/modules/push/application/push-dispatcher.service";
+import { WebPushGateway } from "../../src/modules/push/infrastructure/web-push.gateway";
+import { RUNTIME_CONFIG, parseRuntimeConfig } from "../../src/common/config/runtime-config";
+import { RealtimeService } from "../../src/modules/realtime/application/realtime.service";
+import { AuthService } from "../../src/modules/auth";
 
 const ADMIN_PASSWORD = "JourneyAdminPassword_2026!";
 const INITIAL_OWNER = "JourneyOwnerInitial_2026!";
@@ -20,7 +25,7 @@ describe("Restaurant E2E: onboarding to waiter call on PostgreSQL", () => {
   let pool: Pool;
   let adminToken = "", ownerToken = "", foreignOwnerToken = "", staffToken = "";
   let restaurantId = "", branchId = "", foreignBranchId = "", subscriptionId = "";
-  let tableOne = "", tableTwo = "", qrOne = "", qrTwo = "", staffId = "", staffVisit = "";
+  let tableOne = "", tableTwo = "", qrOne = "", qrTwo = "", staffId = "", staffVisit = "", staffUsername = "";
   const users: string[] = [], names: string[] = [];
   const restaurants: string[] = [], branches: string[] = [], plans: string[] = [], subscriptions: string[] = [];
   const fakeSend = jest.fn(async () => ({ ok: true as const, id: "fake-expo-ticket-e2e" }));
@@ -81,7 +86,17 @@ describe("Restaurant E2E: onboarding to waiter call on PostgreSQL", () => {
     if (!dbName.rows[0]?.name.endsWith("_test")) {
       throw new Error("Refusing E2E writes outside a *_test database");
     }
+    // Enable only local test configuration; provider transport is never contacted.
+    const vapid = createECDH("prime256v1");
+    vapid.generateKeys();
+    const privateKey = Buffer.concat([Buffer.alloc(32 - vapid.getPrivateKey().length), vapid.getPrivateKey()]);
+    const config = { ...parseRuntimeConfig(process.env), webPush: {
+      publicKey: vapid.getPublicKey().toString("base64url"),
+      privateKey: privateKey.toString("base64url"), subject: "mailto:test@example.test",
+    } };
     const mod = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(RUNTIME_CONFIG).useValue(config)
+      .overrideProvider(WebPushGateway).useValue({ send: jest.fn(async () => ({ ok: true as const })) })
       .overrideProvider(PUSH_GATEWAY).useValue(fakeExpo).compile();
     app = mod.createNestApplication(); configureHttpApp(app); await app.init();
     // Only the first PRIMARY_ADMIN is a SQL fixture; no public bootstrap API exists.
@@ -232,7 +247,7 @@ describe("Restaurant E2E: onboarding to waiter call on PostgreSQL", () => {
       .set(owner()).send({ username, name: "النادل الأول", branchId, department: "waiter",
         initialPassword: INITIAL_STAFF });
     expect(created.status).toBe(201);
-    staffId = created.body.data.id; users.push(staffId); names.push(username);
+    staffId = created.body.data.id; staffUsername = username; users.push(staffId); names.push(username);
     staffToken = await changePassword(username, INITIAL_STAFF, CHANGED_STAFF);
     const shift = await request(app.getHttpServer()).post("/api/v1/employee/shifts/start")
       .set(auth(staffToken));
@@ -282,6 +297,89 @@ describe("Restaurant E2E: onboarding to waiter call on PostgreSQL", () => {
       expect.objectContaining({ event_type: "call.created", recipient_user_id: staffId }),
       expect.objectContaining({ event_type: "call.created", recipient_user_id: null }),
     ]));
+  });
+
+  it("preserves existing customer, owner, Expo and employee web contracts across mode transitions", async () => {
+    const getOwner = (url: string) => request(app.getHttpServer()).get(url).set(owner());
+    const getStaff = (url: string, token = staffToken) => request(app.getHttpServer()).get(url).set(auth(token));
+    const identityPath = "/api/v1/auth/restaurant-identity";
+    const before = await getOwner("/api/v1/owner/tables/" + tableTwo + "/qr");
+    expect(before.status).toBe(200);
+    const slug = (await pool.query("SELECT slug FROM branches WHERE id=$1", [branchId])).rows[0].slug as string;
+    const oldDevices = await getStaff("/api/v1/employee/devices");
+    expect(oldDevices.status).toBe(200);
+    expect(oldDevices.body.data).toHaveLength(1);
+    const deviceId = oldDevices.body.data[0].id;
+    const oldHistory = await getStaff("/api/v1/employee/calls");
+    expect(oldHistory.status).toBe(200);
+    expect(oldHistory.body.data.length).toBeGreaterThan(0);
+    const webLogin = await request(app.getHttpServer()).post("/api/v1/auth/login")
+      .set("Origin", "http://localhost:5173")
+      .send({ username: staffUsername, password: CHANGED_STAFF, client: "web" });
+    expect(webLogin.status).toBe(200);
+    expect(webLogin.body.data.refreshToken).toBeUndefined();
+    const webToken = webLogin.body.data.accessToken as string;
+    const config = await getStaff("/api/v1/employee/web-push/config", webToken);
+    expect(config.status).toBe(200);
+    expect(config.body.data).toMatchObject({ enabled: true, publicKey: expect.any(String) });
+    const browserKey = createECDH("prime256v1");
+    browserKey.generateKeys();
+    const webPayload = {
+      endpoint: "https://fcm.googleapis.com/fcm/send/" + unique(),
+      expirationTime: null,
+      keys: { p256dh: browserKey.getPublicKey().toString("base64url"), auth: randomBytes(16).toString("base64url") },
+    };
+    const register = () => request(app.getHttpServer()).post("/api/v1/employee/web-push/subscriptions")
+      .set(auth(webToken)).send(webPayload);
+    const webDevice = await register();
+    expect(webDevice.status).toBe(201);
+    const webDeviceId = webDevice.body.data.id as string;
+    expect(webDevice.body.data).toEqual({ id: webDeviceId, isActive: true });
+    for (const branchMode of ["single", "multi"] as const) {
+      const changed = await request(app.getHttpServer()).patch("/api/v1/admin/restaurants/" + restaurantId)
+        .set(admin()).send({ branchMode });
+      expect(changed.status).toBe(200);
+      expect(changed.body.data).toMatchObject({ branchMode, initialBranch: { id: branchId } });
+      for (const token of [ownerToken, staffToken, webToken]) {
+        const identity = await request(app.getHttpServer()).get(identityPath).set(auth(token));
+        expect(identity.status).toBe(200);
+        expect(identity.body.data).toMatchObject({ id: restaurantId, branchMode, defaultBranchId: branchId });
+      }
+      // Legacy clients keep using their original branch identifiers and QR/session tokens.
+      for (const resource of ["products", "categories", "floors", "areas", "tables", "call-settings"]) {
+        const res = await getOwner(ownerPath(resource));
+        expect(res.status).toBe(200);
+      }
+      const qr = await getOwner("/api/v1/owner/tables/" + tableTwo + "/qr");
+      expect(qr.status).toBe(200);
+      expect(qr.body.data.url).toBe(before.body.data.url);
+      const publicMenu = await request(app.getHttpServer()).get("/api/v1/public/menu/" + slug);
+      expect(publicMenu.status).toBe(200);
+      expect(publicMenu.body.data.products).toEqual(expect.arrayContaining([expect.objectContaining({ name: "قهوة عربية" })]));
+      expect((await request(app.getHttpServer()).get("/api/v1/public/t/" + qrTwo)).status).toBe(200);
+      expect((await request(app.getHttpServer()).post("/api/v1/public/sessions/status")
+        .send({ sessionToken: staffVisit })).status).toBe(200);
+      expect((await getStaff("/api/v1/employee/shifts/current")).status).toBe(200);
+      const history = await getStaff("/api/v1/employee/calls", webToken);
+      expect(history.status).toBe(200);
+      expect(history.body.data.map((row: { id: string }) => row.id)).toEqual(oldHistory.body.data.map((row: { id: string }) => row.id));
+      const devices = await getStaff("/api/v1/employee/devices");
+      expect(devices.status).toBe(200);
+      expect(devices.body.data).toEqual([expect.objectContaining({ id: deviceId, isActive: true })]);
+      const registeredAgain = await register();
+      expect(registeredAgain.status).toBe(201);
+      expect(registeredAgain.body.data).toEqual({ id: webDeviceId, isActive: true });
+      // Exercise real realtime filtering against PostgreSQL, without an unbounded HTTP SSE connection.
+      const principal = await app.get(AuthService).authenticate(webToken);
+      const event = await firstValueFrom(app.get(RealtimeService).stream(principal, webToken, 0).pipe(timeout(2000)));
+      expect(event).toMatchObject({ type: "call.created", data: { branchId } });
+    }
+    const removed = await request(app.getHttpServer()).delete("/api/v1/employee/web-push/subscriptions/" + webDeviceId)
+      .set(auth(webToken));
+    expect(removed.status).toBe(200);
+    expect(removed.body.data).toEqual({ unregistered: true });
+    const persisted = await pool.query("SELECT channel,is_active FROM employee_push_devices WHERE id=$1", [webDeviceId]);
+    expect(persisted.rows).toEqual([{ channel: "web_push", is_active: false }]);
   });
 
   it("revokes old QR visits and blocks public operations after subscription expiry", async () => {

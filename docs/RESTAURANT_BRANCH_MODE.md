@@ -1,6 +1,6 @@
 # BR-01 — Restaurant branch mode
 
-Status: **BR-B01–B04 verified; BR-B05 identity implementation pending verification. Do not deploy.**
+Status: **BR-B01–B05 verified; BR-B06 compatibility verification pending. Do not deploy.**
 Baseline: e35d34084b77ee92bf6337e88bd0694dc47644d1 (`main`).
 Working branch: `feature/restaurant-branch-mode`.
 
@@ -101,3 +101,11 @@ Run 46470541977 at 06fdbc8d9584c652b2b3cc063ec05dc352dbf9d6: all quality gates p
 ## BR-B05 authenticated identity
 
 GET /api/v1/auth/restaurant-identity adds required branchMode and nullable defaultBranchId. Owner default is the earliest active registered branch (created_at, id); employee default is only the assigned active branch. Single statement reads both values from the authenticated tenant. No active owner branch returns null; existing inactive employee authentication denial is unchanged. No new endpoint or changes to branding PATCH, login, public QR/menu or authorization. OpenAPI separates the unchanged branding response from the extended authenticated identity. Added contract fixtures and real PostgreSQL coverage for ordering, inactive fallback, null and roles. Full CI pending.
+
+## BR-B05 acceptance
+
+Run 46471317683 at 3d5f7016b95d678e396f1223df3ec8c0d79ce15c: all quality gates passed; unit 68/68, integration 79/79, E2E 3/3, deployment 2/2, focused migration 2/2. BR-B05 closed.
+
+## BR-B06 backward compatibility
+
+No client source or existing route is changed. The existing journey now additionally verifies live tenant mode changes against unchanged owner branch-scoped routes, product/menu, floors/areas/tables, call settings, original QR URL and visit token, employee shift and call history, existing Expo device, browser session and Web Push registry, and realtime recipient/branch filtering. Web Push test configuration is isolated with ephemeral keys and mocked transport; actual external provider and installed client/browser/device behavior remain unverified. Existing E2E expiry and tenant-isolation scenarios are retained. Full CI pending.
