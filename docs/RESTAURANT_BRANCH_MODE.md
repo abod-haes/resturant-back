@@ -1,6 +1,6 @@
 # BR-01 — Restaurant branch mode
 
-Status: **BR-B01 draft; verification pending. Do not deploy.**
+Status: **BR-B01 verified; BR-B02 implementation pending verification. Do not deploy.**
 Baseline: e35d34084b77ee92bf6337e88bd0694dc47644d1 (`main`).
 Working branch: `feature/restaurant-branch-mode`.
 
@@ -64,3 +64,13 @@ Run 46467211256, commit 5e7d22c506be0e7dcd97c37ee36a6d4d4c742afb:
 - Unit tests: 68/68 PASS. Integration: 71/72 PASS; auth, subscription and call-history corrections verified.
 - The sole remaining failure is exact Swagger inventory parity: the existing DELETE logo routes for platform admins and owners were missing from the maintained YAML. Added documentation for both routes, including tenant scope, successful deletion, MEDIA_IN_USE and pending storage deletion. No runtime endpoint changes.
 - Full verification must rerun. E2E, runtime export and deployment tests were skipped by the preceding failed integration gate.
+
+## BR-B01 acceptance
+
+Run 46468221218 at 310edf52d929dd3840866234dcbb91ba860c4a59: all 19 workflow steps through deployment tests passed (68 unit, 72 integration, 3 E2E, 2 deployment tests; focused migration rerun 2/2). OpenAPI inventory 107 operations. BR-B01 closed.
+
+## BR-B02 admin API
+
+Create and update accept optional branchMode single/multi; explicitly null or other values rejected. Create without mode uses multi for legacy compatibility; PATCH omission preserves current mode. Responses for create/list/detail/update always include branchMode. The original branchCount remains the active count. Existing platform admin roles retained; owner cannot update admin resources. No branch IDs regenerated. Mode persisted in atomic onboarding and audit metadata.
+
+An early downgrade guard under the existing restaurant row lock prevents switching to single unless exactly one registered and active branch exists. This is a safety prerequisite for accepting mode changes, not completion of BR-B03/B04: branch creation enforcement and last-active guard are pending, as are concurrency acceptance tests. Do not deploy intermediate code. Full CI pending.

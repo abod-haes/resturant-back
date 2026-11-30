@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { POSTGRES_UUID_PATTERN } from "../../../common/http/parse-postgres-uuid.pipe";
 import { sql } from "kysely";
 import { DatabaseService } from "../../../database/database.service";
+import type { RestaurantBranchMode } from "../../../database/database.types";
 import { hashPassword } from "../../../common/crypto/password";
 import type { AuthPrincipal } from "../../../common/auth/principal";
 import type {
@@ -76,6 +77,7 @@ type RestaurantRow = {
   owner_name: string | null;
   owner_username: string | null;
   branch_count: number;
+  branch_mode: RestaurantBranchMode;
   subscription_status: string | null;
   plan_name: string | null;
 };
@@ -91,6 +93,7 @@ function toSummary(row: RestaurantRow, publicOrigin?: string): RestaurantSummary
     isActive: row.is_active,
     createdAt: row.created_at.toISOString(),
     branchCount: row.branch_count,
+    branchMode: row.branch_mode,
     subscriptionStatus: row.subscription_status,
     planName: row.plan_name,
     owner: row.owner_id && row.owner_name && row.owner_username
@@ -109,7 +112,7 @@ export class RestaurantAdminService {
         .onRef("users.restaurant_id", "=", "restaurants.id")
         .on("users.role", "=", "RESTAURANT_OWNER"))
       .select([
-        "restaurants.id", "restaurants.name", "restaurants.slug",
+        "restaurants.id", "restaurants.name", "restaurants.slug", "restaurants.branch_mode",
         "restaurants.is_active", "restaurants.created_at", "restaurants.subdomain", "restaurants.domain_status", "restaurants.logo_url", "restaurants.primary_color", "restaurants.secondary_color", "restaurants.font_family", "restaurants.menu_font_family",
         "users.id as owner_id", "users.display_name as owner_name",
         "users.username as owner_username",
@@ -121,6 +124,7 @@ export class RestaurantAdminService {
 
   async create(payload: CreateRestaurantDto, actor: AuthPrincipal, requestId: string | undefined) {
     if (payload.subdomain != null) validateSubdomain(payload.subdomain);
+    const branchMode = payload.branchMode ?? "multi";
     const passwordHash = await hashPassword(payload.owner.initialPassword);
     const id = randomUUID();
     const ownerId = randomUUID();
@@ -131,7 +135,7 @@ export class RestaurantAdminService {
     try {
       return await this.database.db.transaction().execute(async (trx) => {
         await trx.insertInto("restaurants").values({
-          id, name: payload.name.trim(), slug, is_active: true, subdomain: payload.subdomain ?? null,
+          id, name: payload.name.trim(), slug, is_active: true, subdomain: payload.subdomain ?? null, branch_mode: branchMode,
         }).execute();
         await trx.insertInto("branches").values({
           id: branchId, restaurant_id: id, name: payload.initialBranch.name.trim(),
@@ -145,9 +149,9 @@ export class RestaurantAdminService {
         await trx.insertInto("audit_logs").values({
           actor_user_id: actor.id, restaurant_id: id,
           action: "restaurant.created", entity_type: "restaurant", entity_id: id,
-          request_id: requestId ?? null, metadata: { ownerId, branchId },
+          request_id: requestId ?? null, metadata: { ownerId, branchId, branchMode },
         }).execute();
-        return { id, name: payload.name.trim(), ownerId, branchId, subdomain: payload.subdomain ?? null, domainStatus: "pending" as const };
+        return { id, name: payload.name.trim(), ownerId, branchId, branchMode, subdomain: payload.subdomain ?? null, domainStatus: "pending" as const };
       });
     } catch (error: unknown) {
       if (isUsernameConflict(error)) {
@@ -208,7 +212,8 @@ export class RestaurantAdminService {
   }
 
   async update(id: string, changes: UpdateRestaurantDto, actor: AuthPrincipal, requestId: string | undefined): Promise<RestaurantDetailsDto> {
-    const patch: { name?: string; is_active?: boolean; subdomain?: string; domain_status?: "pending" | "ready"; logo_url?: string | null; primary_color?: string | null; secondary_color?: string | null; font_family?: "cairo" | "system" | null; menu_font_family?: import("../../../common/tenancy/branding.dto").MenuFont | null } = {};
+    const patch: { branch_mode?: RestaurantBranchMode; name?: string; is_active?: boolean; subdomain?: string; domain_status?: "pending" | "ready"; logo_url?: string | null; primary_color?: string | null; secondary_color?: string | null; font_family?: "cairo" | "system" | null; menu_font_family?: import("../../../common/tenancy/branding.dto").MenuFont | null } = {};
+    if (changes.branchMode !== undefined) patch.branch_mode = changes.branchMode;
     if (changes.name !== undefined) patch.name = changes.name.trim();
     if (changes.isActive !== undefined) patch.is_active = changes.isActive;
     if (changes.subdomain != null) { validateSubdomain(changes.subdomain); patch.subdomain = changes.subdomain; }
@@ -223,8 +228,21 @@ export class RestaurantAdminService {
     if (Object.keys(patch).length === 0 && !logoMediaId) throw new BadRequestException("At least one field is required");
 
     try { await this.database.db.transaction().execute(async (trx) => {
-      const current = await trx.selectFrom("restaurants").select(["subdomain", "domain_status"]).where("id", "=", id).forUpdate().executeTakeFirst();
+      const current = await trx.selectFrom("restaurants").select(["subdomain", "domain_status", "branch_mode"]).where("id", "=", id).forUpdate().executeTakeFirst();
       if (!current) throw new NotFoundException("Restaurant not found");
+      // Reject invalid downgrades atomically with the rest of the admin patch.
+      // Branch writers already acquire this same restaurant row before counting/updating.
+      if (patch.branch_mode === "single" && current.branch_mode !== "single") {
+        const counts = await trx.selectFrom("branches")
+          .select([
+            sql<number>`count(*)::int`.as("total"),
+            sql<number>`count(*) filter (where is_active)::int`.as("active"),
+          ]).where("restaurant_id", "=", id).executeTakeFirstOrThrow();
+        if (counts.total !== 1 || counts.active !== 1) {
+          throw new ConflictException({ code: "BRANCH_MODE_CONFLICT",
+            message: "Single branch mode requires exactly one registered active branch" });
+        }
+      }
       if (current.subdomain && patch.subdomain && current.subdomain !== patch.subdomain) throw new ConflictException({ code: "SUBDOMAIN_IMMUTABLE", message: "Subdomain cannot be changed" });
       if ((patch.domain_status ?? current.domain_status) === "ready" && !(patch.subdomain ?? current.subdomain)) throw new BadRequestException("Subdomain required before marking ready");
       if (logoMediaId) {
@@ -248,7 +266,7 @@ export class RestaurantAdminService {
         actor_user_id: actor.id, restaurant_id: id,
         action: "restaurant.updated", entity_type: "restaurant", entity_id: id,
         request_id: requestId ?? null,
-        metadata: { fields: Object.keys(patch).sort() },
+        metadata: { fields: Object.keys(patch).sort(), ...(patch.branch_mode !== undefined ? { previousBranchMode: current.branch_mode, branchMode: patch.branch_mode } : {}) },
       }).execute();
     }); } catch (error: unknown) { rethrowDomainConflict(error); }
     return this.get(id);

@@ -1,10 +1,11 @@
 import { BrandingDto, BrandingPatchDto } from "../../../common/tenancy/branding.dto";
 import { SUBDOMAIN_PATTERN } from "../../../common/tenancy/subdomain";
 import { Type } from "class-transformer";
+import type { RestaurantBranchMode } from "../../../database/database.types";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import {
   IsBoolean, IsDefined, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength,
-  ValidateNested,
+  ValidateIf, ValidateNested,
 } from "class-validator";
 
 export class CreateOwnerDto {
@@ -35,6 +36,11 @@ export class InitialBranchDto {
 }
 
 export class CreateRestaurantDto {
+  @ApiPropertyOptional({ enum: ["single", "multi"], default: "multi", description: "Legacy requests without branchMode retain multi-branch capability" })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(["single", "multi"])
+  branchMode?: RestaurantBranchMode;
+
   @ApiPropertyOptional({ example: "alsham", maxLength: 63, pattern: SUBDOMAIN_PATTERN.source })
   @IsOptional() @IsString() @Matches(SUBDOMAIN_PATTERN)
   subdomain?: string;
@@ -59,6 +65,11 @@ export class CreateRestaurantDto {
 }
 
 export class UpdateRestaurantDto {
+  @ApiPropertyOptional({ enum: ["single", "multi"] })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(["single", "multi"])
+  branchMode?: RestaurantBranchMode;
+
   @ApiPropertyOptional({ type: BrandingPatchDto })
   @IsOptional() @ValidateNested() @Type(() => BrandingPatchDto)
   branding?: BrandingPatchDto;
@@ -115,6 +126,7 @@ export class RestaurantListQueryDto {
 }
 
 export class OnboardingDataDto {
+  @ApiProperty({ enum: ["single", "multi"] }) branchMode!: RestaurantBranchMode;
   @ApiProperty({ type: String, nullable: true }) subdomain!: string | null;
   @ApiProperty({ enum: ["pending", "ready"] }) domainStatus!: "pending" | "ready";
   @ApiProperty({ format: "uuid" }) id!: string;
@@ -134,6 +146,7 @@ export class RestaurantOwnerDto {
 }
 
 export class RestaurantSummaryDto {
+  @ApiProperty({ enum: ["single", "multi"] }) branchMode!: RestaurantBranchMode;
   @ApiProperty({ type: BrandingDto }) branding!: BrandingDto;
   @ApiProperty({ type: String, nullable: true }) subdomain!: string | null;
   @ApiProperty({ enum: ["pending", "ready"] }) domainStatus!: "pending" | "ready";

@@ -100,6 +100,7 @@ describe("Platform restaurant onboarding (real PostgreSQL)", () => {
     const response = await postRestaurant(payload(createdOwnerUsername));
     expect(response.status).toBe(201);
     expect(response.body.data.name).toBe("مطعم الريحان");
+    expect(response.body.data.branchMode).toBe("multi");
     const { id, ownerId, branchId } = response.body.data;
     expect(id).toEqual(expect.any(String));
     createdRestaurantId = id;
@@ -278,6 +279,49 @@ describe("Platform restaurant onboarding (real PostgreSQL)", () => {
     const invalidCursor = await request(app.getHttpServer())
       .get("/api/v1/admin/restaurants?cursor=invalid").set("Authorization", authorization);
     expect(invalidCursor.status).toBe(400);
+  });
+
+  it("sets explicit branch modes, rejects invalid values and protects admin-only updates", async () => {
+    const username = loginName();
+    const created = await postRestaurant({ ...payload(username, "Mode test restaurant"), branchMode: "single" });
+    expect(created.status).toBe(201);
+    const { id, ownerId, branchId } = created.body.data;
+    restaurantIds.push(id); userIds.push(ownerId); branchIds.push(branchId); usernames.push(username);
+    expect(created.body.data.branchMode).toBe("single");
+    expect((await pool.query("SELECT branch_mode FROM restaurants WHERE id=$1", [id])).rows[0].branch_mode).toBe("single");
+    expect((await pool.query("SELECT id FROM branches WHERE restaurant_id=$1", [id])).rows).toEqual([{ id: branchId }]);
+    const authorization = "Bearer " + primaryToken;
+    const route = "/api/v1/admin/restaurants/" + id;
+    const patch = (body: object, bearer = authorization) => request(app.getHttpServer()).patch(route)
+      .set("Authorization", bearer).send(body);
+    const details = await request(app.getHttpServer()).get(route).set("Authorization", authorization);
+    expect(details.body.data.branchMode).toBe("single");
+    const list = await request(app.getHttpServer()).get("/api/v1/admin/restaurants?search=Mode%20test%20restaurant")
+      .set("Authorization", authorization);
+    expect(list.body.data).toEqual([expect.objectContaining({ id, branchMode: "single", branchCount: 1 })]);
+    const owner = await request(app.getHttpServer()).post("/api/v1/auth/login")
+      .send({ username, password: OWNER_PASSWORD, client: "mobile" });
+    expect(owner.status).toBe(200);
+    expect((await patch({ branchMode: "multi" }, "Bearer " + owner.body.data.accessToken)).status).toBe(403);
+    for (const branchMode of [null, "", "invalid", 1, true, {}]) {
+      expect((await postRestaurant({ ...payload(loginName()), branchMode })).status).toBe(400);
+      expect((await patch({ branchMode })).status).toBe(400);
+    }
+    const upgraded = await patch({ branchMode: "multi" }, "Bearer " + platformToken);
+    expect(upgraded.status).toBe(200);
+    expect(upgraded.body.data).toMatchObject({ branchMode: "multi", initialBranch: { id: branchId } });
+    const extra = randomUUID(); branchIds.push(extra);
+    await pool.query("INSERT INTO branches (id,restaurant_id,name,slug,is_active) VALUES ($1,$2,$3,$4,false)",
+      [extra, id, "Disabled extra", "b-" + extra]);
+    const conflict = await patch({ branchMode: "single", name: "Must not persist" });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.error.code).toBe("BRANCH_MODE_CONFLICT");
+    expect((await pool.query("SELECT name,branch_mode FROM restaurants WHERE id=$1", [id])).rows[0])
+      .toEqual({ name: "Mode test restaurant", branch_mode: "multi" });
+    await pool.query("DELETE FROM branches WHERE id=$1", [extra]);
+    const downgraded = await patch({ branchMode: "single" });
+    expect(downgraded.status).toBe(200);
+    expect(downgraded.body.data).toMatchObject({ branchMode: "single", initialBranch: { id: branchId } });
   });
 
   it("publishes the actual versioned Swagger contract", async () => {

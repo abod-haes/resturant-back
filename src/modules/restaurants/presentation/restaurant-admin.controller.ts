@@ -48,7 +48,8 @@ export class RestaurantAdminController {
   }
 
   @Patch(":id")
-  @ApiOperation({ summary: "Update restaurant name, active state or manual domain configuration, audited" })
+  @ApiConflictResponse({ description: "BRANCH_MODE_CONFLICT, SUBDOMAIN_TAKEN or SUBDOMAIN_IMMUTABLE" })
+  @ApiOperation({ summary: "Update restaurant name, active state, branch mode or manual domain configuration, audited" })
   @ApiOkResponse({ type: RestaurantDetailsResponseDto })
   @ApiNotFoundResponse({ description: "Restaurant not found" })
   async update(

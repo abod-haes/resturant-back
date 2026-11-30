@@ -9,14 +9,18 @@
     },
     "initialBranch": {
       "name": "الفرع الرئيسي"
-    }
+    },
+    "branchMode": "single"
   },
   "createdResponse": {
     "data": {
       "id": "0130ab64-5131-4fbe-ae40-6fbce8a507a1",
       "name": "مطعم الياسمين",
       "ownerId": "394b8e59-d5a3-4f5e-a165-003189858f21",
-      "branchId": "f4d12588-9b0e-4b76-86df-5be5d2d09f9f"
+      "branchId": "f4d12588-9b0e-4b76-86df-5be5d2d09f9f",
+      "branchMode": "single",
+      "subdomain": null,
+      "domainStatus": "pending"
     }
   },
   "listResponse": {
@@ -31,6 +35,20 @@
           "id": "394b8e59-d5a3-4f5e-a165-003189858f21",
           "name": "مالك المطعم",
           "username": "owner_example"
+        },
+        "branchMode": "single",
+        "branchCount": 1,
+        "subdomain": null,
+        "domainStatus": "pending",
+        "subscriptionStatus": null,
+        "planName": null,
+        "branding": {
+          "logoUrl": null,
+          "logoPath": null,
+          "primaryColor": null,
+          "secondaryColor": null,
+          "fontFamily": null,
+          "menuFontFamily": null
         }
       }
     ],
