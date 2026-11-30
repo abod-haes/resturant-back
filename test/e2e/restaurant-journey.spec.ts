@@ -319,6 +319,16 @@ describe("Restaurant E2E: onboarding to waiter call on PostgreSQL", () => {
     expect(webLogin.status).toBe(200);
     expect(webLogin.body.data.refreshToken).toBeUndefined();
     const webToken = webLogin.body.data.accessToken as string;
+    for (const token of [staffToken, webToken]) {
+      const denied = await request(app.getHttpServer()).patch("/api/v1/admin/restaurants/" + restaurantId)
+        .set(auth(token)).send({ branchMode: "single" });
+      expect(denied.status).toBe(403);
+      expect(denied.body.error.code).toBe("FORBIDDEN");
+      const branchDenied = await request(app.getHttpServer()).patch("/api/v1/owner/branches/" + branchId)
+        .set(auth(token)).send({ isActive: false });
+      expect(branchDenied.status).toBe(403);
+      expect(branchDenied.body.error.code).toBe("FORBIDDEN");
+    }
     const config = await getStaff("/api/v1/employee/web-push/config", webToken);
     expect(config.status).toBe(200);
     expect(config.body.data).toMatchObject({ enabled: true, publicKey: expect.any(String) });

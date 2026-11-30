@@ -1,7 +1,7 @@
 import { RUNTIME_CONFIG, type RuntimeConfig } from "../../../common/config/runtime-config";
 import { managedImagePath } from "../../../common/tenancy/managed-image-path";
 import {
-  BadRequestException, ConflictException, Inject, Injectable, NotFoundException,
+  BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException,
 } from "@nestjs/common";
 import { isAssignableSubdomain } from "../../../common/tenancy/subdomain";
 import { randomUUID } from "node:crypto";
@@ -48,6 +48,12 @@ function isUsernameConflict(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
   return "code" in error && error.code === "23505" &&
     "constraint" in error && error.constraint === "users_username_ci_unique";
+}
+
+function requirePlatformAdmin(actor: AuthPrincipal): void {
+  if (actor.role !== "PRIMARY_ADMIN" && actor.role !== "PLATFORM_ADMIN") {
+    throw new ForbiddenException("Platform administrator required");
+  }
 }
 
 function validateSubdomain(value: string): void {
@@ -123,6 +129,7 @@ export class RestaurantAdminService {
   }
 
   async create(payload: CreateRestaurantDto, actor: AuthPrincipal, requestId: string | undefined) {
+    requirePlatformAdmin(actor);
     if (payload.subdomain != null) validateSubdomain(payload.subdomain);
     const branchMode = payload.branchMode ?? "multi";
     const passwordHash = await hashPassword(payload.owner.initialPassword);
@@ -213,7 +220,10 @@ export class RestaurantAdminService {
 
   async update(id: string, changes: UpdateRestaurantDto, actor: AuthPrincipal, requestId: string | undefined): Promise<RestaurantDetailsDto> {
     const patch: { branch_mode?: RestaurantBranchMode; name?: string; is_active?: boolean; subdomain?: string; domain_status?: "pending" | "ready"; logo_url?: string | null; primary_color?: string | null; secondary_color?: string | null; font_family?: "cairo" | "system" | null; menu_font_family?: import("../../../common/tenancy/branding.dto").MenuFont | null } = {};
-    if (changes.branchMode !== undefined) patch.branch_mode = changes.branchMode;
+    if (changes.branchMode !== undefined) {
+      requirePlatformAdmin(actor);
+      patch.branch_mode = changes.branchMode;
+    }
     if (changes.name !== undefined) patch.name = changes.name.trim();
     if (changes.isActive !== undefined) patch.is_active = changes.isActive;
     if (changes.subdomain != null) { validateSubdomain(changes.subdomain); patch.subdomain = changes.subdomain; }

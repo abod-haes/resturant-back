@@ -1,6 +1,6 @@
 # BR-01 — Restaurant branch mode
 
-Status: **BR-B01–B05 verified; BR-B06 compatibility verification pending. Do not deploy.**
+Status: **BR-B01–B06 verified; BR-B07 error and authorization verification pending. Do not deploy.**
 Baseline: e35d34084b77ee92bf6337e88bd0694dc47644d1 (`main`).
 Working branch: `feature/restaurant-branch-mode`.
 
@@ -113,3 +113,11 @@ No client source or existing route is changed. The existing journey now addition
 ### BR-B06 verification correction
 
 Run 46471956454 at ee70995acd6035bfee658d66f8c35e2a3ad3ce44: migration, architecture, typecheck, lint, build, contract, unit 68/68 and integration 79/79 passed. E2E 3/4: the new test assumed the first realtime event was a call, but the preceding shift.updated event was correctly delivered. The test now waits for call.created with a bounded timeout and asserts its original call ID and branch. No production SSE behavior changed. Full rerun required.
+
+## BR-B06 acceptance
+
+Run 46472584229 at 0c81b74c815f1c3a7dbf5f79e3ac46b99f439679: all quality gates passed; unit 68/68, integration 79/79, E2E 4/4, deployment 2/2, focused migration 2/2. BR-B06 closed at backend/API level. Physical clients and actual external push delivery remain outside the evidence.
+
+## BR-B07 error and authorization contract
+
+Keep the shared HTTP error envelope and status mapping unchanged. Only platform admins may create restaurants or change branch mode, including direct calls to the shared admin service; the existing owner branding-only path remains supported. BranchesService independently requires an authenticated owner scope. HTTP regression coverage asserts exact SINGLE_BRANCH_LIMIT_REACHED, BRANCH_MODE_CONFLICT, LAST_ACTIVE_BRANCH (409), PLAN_LIMIT_REACHED and FORBIDDEN (403), NOT_FOUND (404), rejected unknown mode fields (400), requestId/header correlation and no branch/mode/audit mutation on denied requests. Employee mobile and browser mode/branch mutations are denied. Full CI pending.

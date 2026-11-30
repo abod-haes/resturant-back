@@ -8,7 +8,9 @@ import { requireOperationalEntitlements } from "../../../common/subscription/ope
 import type { BranchCreateDto, BranchDto, BranchPageDto, BranchPatchDto } from "../presentation/branch.dto";
 
 function tenantId(principal: AuthPrincipal): string {
-  if (!principal.restaurantId) throw new ForbiddenException("Restaurant scope required");
+  if (principal.role !== "RESTAURANT_OWNER" || !principal.restaurantId) {
+    throw new ForbiddenException("Restaurant owner scope required");
+  }
   return principal.restaurantId;
 }
 

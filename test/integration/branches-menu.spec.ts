@@ -9,6 +9,9 @@ import { hashPassword } from "../../src/common/crypto/password";
 import { MEDIA_STORAGE, type MediaStorageGateway } from "../../src/modules/media/infrastructure/media-storage.gateway";
 import { MediaService } from "../../src/modules/media/application/media.service";
 import sharp from "sharp";
+import { AuthService } from "../../src/modules/auth";
+import { RestaurantAdminService } from "../../src/modules/restaurants/application/restaurant-admin.service";
+import { BranchesService } from "../../src/modules/branches/application/branches.service";
 
 const ADMIN_PASSWORD = "BranchTestAdmin_2026!X";
 const OWNER_PASSWORD = "BranchTestOwner_2026!X";
@@ -245,6 +248,45 @@ describe("Branches, categories, products and independent menu copy (PostgreSQL)"
     } finally {
       await pool.query("UPDATE branches SET is_active=true WHERE restaurant_id=$1", [restaurantA]);
     }
+  });
+
+  it("enforces branch-mode error envelopes and denies privilege escalation at HTTP and service boundaries", async () => {
+    const requestId = "branch-mode-error-contract";
+    const route = "/api/v1/owner/branches";
+    const adminRoute = "/api/v1/admin/restaurants/";
+    const expectError = (res: request.Response, status: number, code: string) => {
+      expect(res.status).toBe(status);
+      expect(res.headers["x-request-id"]).toBe(requestId);
+      expect(res.body).toMatchObject({ requestId, error: { code, message: expect.any(String) } });
+      expect(res.body.data).toBeUndefined();
+    };
+    const post = (token: string, body: object) => request(app.getHttpServer()).post(route)
+      .set(ownerAuth(token)).set("x-request-id", requestId).send(body);
+    const patch = (url: string, token: string, body: object) => request(app.getHttpServer()).patch(url)
+      .set(ownerAuth(token)).set("x-request-id", requestId).send(body);
+    const before = await pool.query("SELECT id,branch_mode FROM restaurants WHERE id=ANY($1::uuid[]) ORDER BY id", [[restaurantA, restaurantB]]);
+    const beforeBranches = await pool.query("SELECT id,restaurant_id,name,is_active FROM branches WHERE restaurant_id=ANY($1::uuid[]) ORDER BY id", [[restaurantA, restaurantB]]);
+    const audit = await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE restaurant_id=ANY($1::uuid[])", [[restaurantA, restaurantB]]);
+    expectError(await post(ownerB, { name: "Blocked" }), 409, "SINGLE_BRANCH_LIMIT_REACHED");
+    expectError(await post(ownerA, { name: "Blocked" }), 403, "PLAN_LIMIT_REACHED");
+    expectError(await patch(route + "/" + branchB, ownerB, { isActive: false }), 409, "LAST_ACTIVE_BRANCH");
+    expectError(await patch(adminRoute + restaurantA, adminToken, { branchMode: "single" }), 409, "BRANCH_MODE_CONFLICT");
+    expectError(await patch(adminRoute + restaurantB, ownerB, { branchMode: "multi" }), 403, "FORBIDDEN");
+    expectError(await patch(adminRoute + restaurantA, ownerB, { branchMode: "single" }), 403, "FORBIDDEN");
+    expectError(await patch(route + "/" + branchA, ownerB, { name: "Foreign" }), 404, "NOT_FOUND");
+    expectError(await patch(route + "/" + randomUUID(), ownerB, { name: "Missing" }), 404, "NOT_FOUND");
+    expectError(await post(adminToken, { name: "Impersonation" }), 403, "FORBIDDEN");
+    expectError(await patch("/api/v1/owner/restaurant/branding", ownerB, { branchMode: "multi" }), 400, "VALIDATION_ERROR");
+    expectError(await patch(route + "/" + branchB, ownerB, { branchMode: "multi" }), 400, "VALIDATION_ERROR");
+    const principal = await app.get(AuthService).authenticate(ownerB);
+    const adminPrincipal = await app.get(AuthService).authenticate(adminToken);
+    await expect(app.get(RestaurantAdminService).update(restaurantB, { branchMode: "multi" }, principal, requestId))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(app.get(BranchesService).create(adminPrincipal, { name: "Unauthorized" }, requestId))
+      .rejects.toMatchObject({ status: 403 });
+    expect((await pool.query("SELECT id,branch_mode FROM restaurants WHERE id=ANY($1::uuid[]) ORDER BY id", [[restaurantA, restaurantB]])).rows).toEqual(before.rows);
+    expect((await pool.query("SELECT id,restaurant_id,name,is_active FROM branches WHERE restaurant_id=ANY($1::uuid[]) ORDER BY id", [[restaurantA, restaurantB]])).rows).toEqual(beforeBranches.rows);
+    expect((await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE restaurant_id=ANY($1::uuid[])", [[restaurantA, restaurantB]])).rows).toEqual(audit.rows);
   });
 
   it("creates category and product only with a branch currency and matching category", async () => {
