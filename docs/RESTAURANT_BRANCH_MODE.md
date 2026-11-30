@@ -109,3 +109,7 @@ Run 46471317683 at 3d5f7016b95d678e396f1223df3ec8c0d79ce15c: all quality gates p
 ## BR-B06 backward compatibility
 
 No client source or existing route is changed. The existing journey now additionally verifies live tenant mode changes against unchanged owner branch-scoped routes, product/menu, floors/areas/tables, call settings, original QR URL and visit token, employee shift and call history, existing Expo device, browser session and Web Push registry, and realtime recipient/branch filtering. Web Push test configuration is isolated with ephemeral keys and mocked transport; actual external provider and installed client/browser/device behavior remain unverified. Existing E2E expiry and tenant-isolation scenarios are retained. Full CI pending.
+
+### BR-B06 verification correction
+
+Run 46471956454 at ee70995acd6035bfee658d66f8c35e2a3ad3ce44: migration, architecture, typecheck, lint, build, contract, unit 68/68 and integration 79/79 passed. E2E 3/4: the new test assumed the first realtime event was a call, but the preceding shift.updated event was correctly delivered. The test now waits for call.created with a bounded timeout and asserts its original call ID and branch. No production SSE behavior changed. Full rerun required.

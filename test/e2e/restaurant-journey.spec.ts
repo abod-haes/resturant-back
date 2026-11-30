@@ -1,5 +1,5 @@
 import { createECDH, createHash, randomBytes, randomUUID } from "node:crypto";
-import { firstValueFrom, timeout } from "rxjs";
+import { filter, firstValueFrom, timeout } from "rxjs";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { Pool } from "pg";
@@ -371,8 +371,13 @@ describe("Restaurant E2E: onboarding to waiter call on PostgreSQL", () => {
       expect(registeredAgain.body.data).toEqual({ id: webDeviceId, isActive: true });
       // Exercise real realtime filtering against PostgreSQL, without an unbounded HTTP SSE connection.
       const principal = await app.get(AuthService).authenticate(webToken);
-      const event = await firstValueFrom(app.get(RealtimeService).stream(principal, webToken, 0).pipe(timeout(2000)));
-      expect(event).toMatchObject({ type: "call.created", data: { branchId } });
+      // Shift updates legitimately precede calls in the ordered event stream.
+      const event = await firstValueFrom(app.get(RealtimeService).stream(principal, webToken, 0).pipe(
+        filter(item => item.type === "call.created"), timeout(2000),
+      ));
+      expect(event).toMatchObject({ type: "call.created", data: { branchId,
+        payload: { callId: oldHistory.body.data[0].id },
+      } });
     }
     const removed = await request(app.getHttpServer()).delete("/api/v1/employee/web-push/subscriptions/" + webDeviceId)
       .set(auth(webToken));
