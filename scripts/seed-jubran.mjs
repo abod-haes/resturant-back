@@ -497,6 +497,7 @@ const menu = [
 const restaurants = [
   {
     "slug": "jubran",
+    "branchMode": "single",
     "name": "مطعم جبران",
     "owner": "jubran.owner",
     "branches": [
@@ -649,8 +650,8 @@ async function ensureRestaurant(client, restaurant) {
   if (current) return current.id;
   summary.restaurants++;
   return (await single(client,
-    "INSERT INTO restaurants(name,slug,is_active,subdomain,domain_status,logo_url,primary_color,secondary_color,font_family) VALUES($1,$2,true,$2,'pending',$3,'#D4AF37','#111111','cairo') RETURNING id",
-    [restaurant.name,restaurant.slug,logoUrl])).id;
+    "INSERT INTO restaurants(name,slug,is_active,subdomain,domain_status,logo_url,primary_color,secondary_color,font_family,branch_mode) VALUES($1,$2,true,$2,'pending',$3,'#D4AF37','#111111','cairo',$4) RETURNING id",
+    [restaurant.name,restaurant.slug,logoUrl,restaurant.branchMode])).id;
 }
 async function ensureBranch(client, restaurantId, slug, name) {
   const row = await single(client, "SELECT id,restaurant_id FROM branches WHERE slug=$1 FOR UPDATE", [slug]);

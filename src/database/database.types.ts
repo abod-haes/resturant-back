@@ -2,6 +2,7 @@ import type { ColumnType, Generated } from "kysely";
 
 export type PlatformRole = "PRIMARY_ADMIN" | "PLATFORM_ADMIN" | "RESTAURANT_OWNER" | "EMPLOYEE";
 export type Department = "waiter" | "hookah";
+export type RestaurantBranchMode = "single" | "multi";
 export type SubscriptionPeriod = "monthly" | "yearly";
 export type SubscriptionStatus = "pending" | "active" | "expired" | "cancelled";
 export type FeatureKey = "menu" | "waiter_calls" | "hookah_calls" | "analytics";
@@ -20,6 +21,7 @@ interface Timestamped {
 
 export interface RestaurantsTable extends Timestamped {
   id: Generated<string>;
+  branch_mode: Generated<RestaurantBranchMode>;
   name: string;
   slug: string;
   subdomain: Generated<string | null>;
