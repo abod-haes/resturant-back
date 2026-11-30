@@ -738,6 +738,33 @@ describe("Branches, categories, products and independent menu copy (PostgreSQL)"
     }
   });
 
+  it("recovers a legacy empty single tenant under concurrent requests without exceeding one branch", async () => {
+    const tenant = await restaurantWithSubscription("Legacy empty single");
+    const mode = await request(app.getHttpServer()).patch("/api/v1/admin/restaurants/" + tenant.id)
+      .set(adminAuth()).send({ branchMode: "single" });
+    expect(mode.status).toBe(200);
+    // Model the migration's zero-registered-branch legacy case in the isolated test DB.
+    await pool.query("DELETE FROM branches WHERE id=$1", [tenant.branchId]);
+    const identityRoute = "/api/v1/auth/restaurant-identity";
+    const empty = await request(app.getHttpServer()).get(identityRoute).set(ownerAuth(tenant.token));
+    expect(empty.status).toBe(200);
+    expect(empty.body.data).toMatchObject({ branchMode: "single", defaultBranchId: null });
+    const addBranch = (name: string) => request(app.getHttpServer()).post("/api/v1/owner/branches")
+      .set(ownerAuth(tenant.token)).send({ name });
+    const results = await Promise.all([addBranch("Recovery A"), addBranch("Recovery B")]);
+    for (const result of results) {
+      if (result.status === 201) branchIds.push(result.body.data.id);
+    }
+    expect(results.map(result => result.status).sort()).toEqual([201, 409]);
+    expect(results.find(result => result.status === 409)?.body.error.code).toBe("SINGLE_BRANCH_LIMIT_REACHED");
+    const recovered = results.find(result => result.status === 201)!.body.data.id as string;
+    expect((await pool.query("SELECT id,is_active FROM branches WHERE restaurant_id=$1", [tenant.id])).rows)
+      .toEqual([{ id: recovered, is_active: true }]);
+    const identity = await request(app.getHttpServer()).get(identityRoute).set(ownerAuth(tenant.token));
+    expect(identity.status).toBe(200);
+    expect(identity.body.data).toMatchObject({ branchMode: "single", defaultBranchId: recovered });
+  });
+
   it("documents all implemented branch/menu paths in generated Swagger", async () => {
     const schema = await request(app.getHttpServer()).get("/api/docs-json");
     expect(schema.status).toBe(200);

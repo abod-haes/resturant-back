@@ -1,6 +1,6 @@
 # BR-01 — Restaurant branch mode
 
-Status: **BR-B01–B07 verified; BR-B08 contract and handoff verification pending. Do not deploy.**
+Status: **BR-B01–B08 verified; BR-B09 final acceptance submitted. Do not deploy without approval.**
 Baseline: e35d34084b77ee92bf6337e88bd0694dc47644d1 (`main`).
 Working branch: `feature/restaurant-branch-mode`.
 
@@ -129,3 +129,26 @@ Run 46480415858 at 0231fc9bdb80c78d3eaf92c9dd73835a8832529a: all quality gates p
 ## BR-B08 contracts and frontend handoff
 
 Updated PRD, ERD, RBAC, API contract, changelog and admin/owner handoffs. Extended mock fixtures and contract check for enum/default/nullable identity/errors, preserving mock schema versions and API v1 (draft version unchanged until release approval). The frontend must select branch only in Settings for multi and hide branch selection/management for single; do not infer mode from branchCount. Client cache isolation and null recovery documented. No client repositories edited. Full CI pending.
+
+## BR-B08 acceptance
+
+Run 46481366210 at 8b522f2824a409f62d8038935749cbff4afd3d70: all gates passed; 107 operations and extended fixture checks, unit 68/68, integration 80/80, E2E 4/4, deployment 2/2, focused migration 2/2. BR-B08 closed.
+
+## BR-B09 final acceptance
+
+The repository diff is confined to backend modules, schema, seed, contract/fixtures, tests, documentation and feature-branch CI. No existing quality.yml gate changed. Runtime writers reviewed: onboarding creates exactly one initial branch; BranchesService is the only operational branch-create/state writer; menu copy may update currency under its existing tenant lock; the replacement seed is a separate explicitly destructive operation, not a release step. Added concurrent recovery test for legacy empty single and executable Swagger DTO/409 checks. CI exports a downloadable runtime OpenAPI artifact. The acceptance matrix is in TEST_CASES.md. All final quality gates must be green on the final commit; use the linked GitHub Actions run for evidence, not this pre-run report.
+
+### Release boundaries (not executed)
+
+- No merge, production migration, destructive seed, deployment, production data inspection or client changes have been authorized.
+- Before release: approve the feature, review current main and CI, take a verified DB backup, quiesce old writers, review legacy zero/inactive-only aggregates, apply migration using the existing runner in an approved release, run db:migrate:check, start the matching backend version, and smoke-test admin/owner/QR/employee clients. Avoid rolling back the schema automatically or editing migration history.
+- Read-only preflight query (for the operator, not executed): 
+```sql
+SELECT r.id, count(b.id) AS registered_branches,
+       count(b.id) FILTER (WHERE b.is_active) AS active_branches
+FROM restaurants r LEFT JOIN branches b ON b.restaurant_id=r.id
+GROUP BY r.id
+HAVING count(b.id)=0 OR count(b.id) FILTER (WHERE b.is_active)=0;
+```
+- Legacy empty/inactive-only tenants need explicit recovery rather than fabricating a default ID. Backfill updates restaurant timestamps where existing triggers apply. No branch data removed.
+- Existing dependency install uses npm install (repository has no committed lockfile); no new dependencies. Real client smoke and delivery, production backup/restore and load remain NOT RUN. UI implementation/accessibility are separate frontend scope.

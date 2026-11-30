@@ -36,6 +36,31 @@ describe("Complete executable Swagger coverage (PostgreSQL)", () => {
     expect(response.body.components.securitySchemes.bearer).toBeDefined();
   });
 
+  it("publishes branch mode and default-branch DTOs without changing the branding response", async () => {
+    const response = await request(app.getHttpServer()).get("/api/docs-json");
+    expect(response.status).toBe(200);
+    const schemas = response.body.components.schemas;
+    for (const name of ["CreateRestaurantDto", "UpdateRestaurantDto", "OnboardingDataDto", "RestaurantSummaryDto", "RestaurantDetailsDto", "AuthenticatedRestaurantIdentityDto"]) {
+      expect(schemas[name].properties.branchMode.enum).toEqual(["single", "multi"]);
+    }
+    expect(schemas.CreateRestaurantDto.properties.branchMode.default).toBe("multi");
+    expect(schemas.CreateRestaurantDto.required).not.toContain("branchMode");
+    expect(schemas.UpdateRestaurantDto.required ?? []).not.toContain("branchMode");
+    for (const name of ["OnboardingDataDto", "RestaurantSummaryDto", "RestaurantDetailsDto", "AuthenticatedRestaurantIdentityDto"]) {
+      expect(schemas[name].required).toContain("branchMode");
+    }
+    expect(schemas.AuthenticatedRestaurantIdentityDto.required).toContain("defaultBranchId");
+    expect(schemas.AuthenticatedRestaurantIdentityDto.properties.defaultBranchId).toMatchObject({
+      type: "string", format: "uuid", nullable: true,
+    });
+    expect(schemas.OwnerIdentityDto.properties.branchMode).toBeUndefined();
+    expect(schemas.OwnerIdentityDto.properties.defaultBranchId).toBeUndefined();
+    const paths = response.body.paths;
+    expect(paths["/api/v1/admin/restaurants/{id}"].patch.responses["409"].description).toContain("BRANCH_MODE_CONFLICT");
+    expect(paths["/api/v1/owner/branches"].post.responses["409"].description).toContain("SINGLE_BRANCH_LIMIT_REACHED");
+    expect(paths["/api/v1/owner/branches/{branchId}"].patch.responses["409"].description).toContain("LAST_ACTIVE_BRANCH");
+  });
+
   it("keeps canonical YAML and Nest runtime operation inventories in exact parity", async () => {
     const response = await request(app.getHttpServer()).get("/api/docs-json");
     expect(response.status).toBe(200);
