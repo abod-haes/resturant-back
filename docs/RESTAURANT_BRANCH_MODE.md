@@ -1,6 +1,6 @@
 # BR-01 — Restaurant branch mode
 
-Status: **BR-B01/B02 verified; BR-B03 implementation pending verification. Do not deploy.**
+Status: **BR-B01–B03 verified; BR-B04 transition acceptance pending verification. Do not deploy.**
 Baseline: e35d34084b77ee92bf6337e88bd0694dc47644d1 (`main`).
 Working branch: `feature/restaurant-branch-mode`.
 
@@ -85,3 +85,11 @@ Run 46469055291 at cc1ca9a6795e78a8b54b64100dcd877be832106d: all quality gates p
 - Existing patch transaction prevents an active-to-inactive transition when no other active tenant branch exists, in either mode, returning 409 LAST_ACTIVE_BRANCH. Already-inactive no-op and reactivation remain supported. Explicit null isActive is invalid input. Read/edit routes, IDs, currency guard, audit and other payloads retained.
 - Integration coverage added for single mode with spare plan capacity, inactive-only legacy rows, concurrent create denial, stable branch identity, atomic rejected patch, and concurrent multi branch disable (one success and one 409), with existing plan-limit checks retained.
 - BR-B04 concurrent mode transition acceptance and BR-B05 identity remain pending. Full CI required.
+
+## BR-B03 acceptance
+
+Run 46469950983 at 2be77e633cd2eb8029122258976255ec600e4674: all quality gates passed; unit 68/68, integration 75/75, E2E 3/3, deployment 2/2, focused migration 2/2. BR-B03 closed.
+
+## BR-B04 mode transitions
+
+The mode writer introduced in BR-B02 already uses the restaurant row lock shared with branch creation and state changes (BR-B03). No duplicate service or endpoint is needed. Upgrade changes only restaurants.branch_mode and audit metadata; downgrade requires exactly one registered and active branch. Existing inactive branches count towards the total. Neither transition recreates or deletes any branch. New acceptance tests verify preserved IDs/slugs/menu records, both active and inactive second-branch conflicts, zero and inactive-only legacy conflicts, audit trail, and concurrent downgrade vs creation (only one legal winner). Full CI pending.

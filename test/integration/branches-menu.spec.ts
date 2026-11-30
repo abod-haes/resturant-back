@@ -600,6 +600,102 @@ describe("Branches, categories, products and independent menu copy (PostgreSQL)"
     expect((await request(app.getHttpServer()).delete(media + "/" + documentId).set(auth)).status).toBe(200);
   });
 
+  it("changes branch mode without replacing branch or menu data and rejects invalid downgrades", async () => {
+    const tenant = await restaurantWithSubscription("Mode transition data");
+    const auth = ownerAuth(tenant.token);
+    const route = "/api/v1/admin/restaurants/" + tenant.id;
+    const changeMode = (branchMode: "single" | "multi") => request(app.getHttpServer())
+      .patch(route).set(adminAuth()).send({ branchMode });
+    const first = "/api/v1/owner/branches/" + tenant.branchId;
+    const before = await request(app.getHttpServer()).get(first).set(auth);
+    expect(before.status).toBe(200);
+    expect((await request(app.getHttpServer()).patch(first).set(auth).send({ currency: "USD" })).status).toBe(200);
+    const category = await request(app.getHttpServer()).post(first + "/categories")
+      .set(auth).send({ name: "Persistent category" });
+    expect(category.status).toBe(201);
+    const product = await request(app.getHttpServer()).post(first + "/products")
+      .set(auth).send({ categoryId: category.body.data.id, name: "Persistent product", priceMinor: 1500 });
+    expect(product.status).toBe(201);
+    for (const mode of ["single", "multi"] as const) {
+      const changed = await changeMode(mode);
+      expect(changed.status).toBe(200);
+      expect(changed.body.data).toMatchObject({ branchMode: mode, initialBranch: {
+        id: tenant.branchId, slug: before.body.data.slug,
+      } });
+      const read = await request(app.getHttpServer()).get(first + "/products/" + product.body.data.id).set(auth);
+      expect(read.status).toBe(200);
+      expect(read.body.data).toMatchObject({ id: product.body.data.id, categoryId: category.body.data.id, priceMinor: 1500 });
+      expect((await pool.query("SELECT id FROM branches WHERE restaurant_id=$1", [tenant.id])).rows)
+        .toEqual([{ id: tenant.branchId }]);
+    }
+    const created = await request(app.getHttpServer()).post("/api/v1/owner/branches")
+      .set(auth).send({ name: "Second branch" });
+    expect(created.status).toBe(201);
+    const second = created.body.data.id as string; branchIds.push(second);
+    const activeConflict = await changeMode("single");
+    expect(activeConflict.status).toBe(409);
+    expect(activeConflict.body.error.code).toBe("BRANCH_MODE_CONFLICT");
+    expect((await request(app.getHttpServer()).patch("/api/v1/owner/branches/" + second)
+      .set(auth).send({ isActive: false })).status).toBe(200);
+    const inactiveConflict = await changeMode("single");
+    expect(inactiveConflict.status).toBe(409);
+    expect(inactiveConflict.body.error.code).toBe("BRANCH_MODE_CONFLICT");
+    expect((await pool.query("SELECT branch_mode FROM restaurants WHERE id=$1", [tenant.id])).rows[0].branch_mode).toBe("multi");
+    const audits = await pool.query("SELECT metadata FROM audit_logs WHERE restaurant_id=$1 AND action='restaurant.updated'", [tenant.id]);
+    expect(audits.rows.map(row => row.metadata)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ previousBranchMode: "multi", branchMode: "single" }),
+      expect.objectContaining({ previousBranchMode: "single", branchMode: "multi" }),
+    ]));
+    expect(audits.rowCount).toBe(2);
+  });
+
+  it("rejects multi-to-single with zero branches or one inactive branch", async () => {
+    const tenant = await restaurantWithSubscription("Legacy mode transition");
+    const changeMode = () => request(app.getHttpServer()).patch("/api/v1/admin/restaurants/" + tenant.id)
+      .set(adminAuth()).send({ branchMode: "single" });
+    // Legacy database states, not state transitions exposed by the API.
+    await pool.query("UPDATE branches SET is_active=false WHERE id=$1", [tenant.branchId]);
+    const inactive = await changeMode();
+    expect(inactive.status).toBe(409);
+    expect(inactive.body.error.code).toBe("BRANCH_MODE_CONFLICT");
+    await pool.query("DELETE FROM branches WHERE id=$1", [tenant.branchId]);
+    const empty = await changeMode();
+    expect(empty.status).toBe(409);
+    expect(empty.body.error.code).toBe("BRANCH_MODE_CONFLICT");
+    expect((await pool.query("SELECT branch_mode FROM restaurants WHERE id=$1", [tenant.id])).rows[0].branch_mode).toBe("multi");
+    const recovered = await request(app.getHttpServer()).post("/api/v1/owner/branches")
+      .set(ownerAuth(tenant.token)).send({ name: "Recovered legacy branch" });
+    expect(recovered.status).toBe(201);
+    branchIds.push(recovered.body.data.id);
+    expect((await changeMode()).status).toBe(200);
+  });
+
+  it("serializes branch creation against multi-to-single transition", async () => {
+    const tenant = await restaurantWithSubscription("Concurrent mode transition");
+    const route = "/api/v1/admin/restaurants/" + tenant.id;
+    const [mode, created] = await Promise.all([
+      request(app.getHttpServer()).patch(route).set(adminAuth()).send({ branchMode: "single" }),
+      request(app.getHttpServer()).post("/api/v1/owner/branches")
+        .set(ownerAuth(tenant.token)).send({ name: "Concurrent branch" }),
+    ]);
+    if (created.status === 201) branchIds.push(created.body.data.id);
+    const rows = await pool.query("SELECT id,is_active FROM branches WHERE restaurant_id=$1", [tenant.id]);
+    const actual = await pool.query("SELECT branch_mode FROM restaurants WHERE id=$1", [tenant.id]);
+    expect(rows.rows).toEqual(expect.arrayContaining([{ id: tenant.branchId, is_active: true }]));
+    if (mode.status === 200) {
+      expect(created.status).toBe(409);
+      expect(created.body.error.code).toBe("SINGLE_BRANCH_LIMIT_REACHED");
+      expect(actual.rows[0].branch_mode).toBe("single");
+      expect(rows.rowCount).toBe(1);
+    } else {
+      expect(mode.status).toBe(409);
+      expect(mode.body.error.code).toBe("BRANCH_MODE_CONFLICT");
+      expect(created.status).toBe(201);
+      expect(actual.rows[0].branch_mode).toBe("multi");
+      expect(rows.rowCount).toBe(2);
+    }
+  });
+
   it("documents all implemented branch/menu paths in generated Swagger", async () => {
     const schema = await request(app.getHttpServer()).get("/api/docs-json");
     expect(schema.status).toBe(200);
