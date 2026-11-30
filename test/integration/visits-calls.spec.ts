@@ -313,48 +313,32 @@ describe("QR sessions and shift-aware calls (PostgreSQL)", () => {
     expect(expired.body.error.code).toBe("SESSION_EXPIRED");
   });
 
-  it("reports tenant-only UTC aggregates, zero days and plan-safe bounded ranges", async () => {
-    const today = new Date();
-    const midnight = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
-    const date = (day: number) => new Date(midnight + day * 86_400_000).toISOString().slice(0, 10);
+  it("preserves tenant-scoped call history after removal of the analytics route", async () => {
+    // 10a7887 removed the dashboard analytics endpoint, not the call records.
     const report = await request(app.getHttpServer())
-      .get("/api/v1/owner/call-analytics?from=" + date(-1) + "&to=" + date(1))
-      .set(owner());
+      .get("/api/v1/owner/calls?limit=20").set(owner());
     expect(report.status).toBe(200);
-    expect(report.body.data).toMatchObject({ from: date(-1), to: date(1), branchId: null,
-      summary: { totalCalls: 3, waiterCalls: 2, hookahCalls: 1,
-        noStaffCalls: 2, routedCalls: 1, distinctTables: 1 } });
-    expect(report.body.data.daily).toHaveLength(2);
-    expect(report.body.data.daily.reduce((acc: number, day: { totalCalls: number }) =>
-      acc + day.totalCalls, 0)).toBe(3);
+    expect(report.body.data).toHaveLength(3);
+    expect(report.body.data.filter((call: { type: string }) => call.type === "waiter")).toHaveLength(2);
+    expect(report.body.data.filter((call: { type: string }) => call.type === "hookah")).toHaveLength(1);
+    expect(report.body.data.filter((call: { deliveryState: string }) => call.deliveryState === "no_staff")).toHaveLength(2);
+    expect(report.body.data.every((call: { branchId: string; tableId: string }) =>
+      call.branchId === branchId && call.tableId === tableId)).toBe(true);
 
     const byBranch = await request(app.getHttpServer())
-      .get("/api/v1/owner/call-analytics?branchId=" + branchId + "&from=" + date(-1) + "&to=" + date(1))
-      .set(owner());
+      .get("/api/v1/owner/calls?branchId=" + branchId).set(owner());
     expect(byBranch.status).toBe(200);
-    expect(byBranch.body.data.summary.totalCalls).toBe(3);
-    expect(byBranch.body.data.branchId).toBe(branchId);
-    const future = await request(app.getHttpServer()).get("/api/v1/owner/call-analytics?from=" +
-      date(4) + "&to=" + date(6)).set(owner());
-    expect(future.status).toBe(200);
-    expect(future.body.data.summary.totalCalls).toBe(0);
-    expect(future.body.data.daily.map((x: { totalCalls: number }) => x.totalCalls)).toEqual([0,0]);
+    expect(byBranch.body.data).toHaveLength(3);
     const foreignBranch = await request(app.getHttpServer())
-      .get("/api/v1/owner/call-analytics?branchId=" + otherBranchId).set(owner());
+      .get("/api/v1/owner/calls?branchId=" + otherBranchId).set(owner());
     expect(foreignBranch.status).toBe(404);
-    const invalid = await request(app.getHttpServer())
-      .get("/api/v1/owner/call-analytics?from=2026-02-30&to=2026-03-01").set(owner());
-    expect(invalid.status).toBe(400);
-    const tooLong = await request(app.getHttpServer())
-      .get("/api/v1/owner/call-analytics?from=2026-01-01&to=2026-05-01").set(owner());
-    expect(tooLong.status).toBe(400);
-    const incomplete = await request(app.getHttpServer())
-      .get("/api/v1/owner/call-analytics?from=2026-01-01").set(owner());
-    expect(incomplete.status).toBe(400);
     expect((await request(app.getHttpServer())
-      .get("/api/v1/owner/call-analytics").set(auth(employeeToken))).status).toBe(403);
+      .get("/api/v1/owner/calls").set(auth(employeeToken))).status).toBe(403);
+    expect((await request(app.getHttpServer()).get("/api/v1/owner/calls")).status).toBe(401);
     expect((await request(app.getHttpServer())
-      .get("/api/v1/owner/call-analytics")).status).toBe(401);
+      .get("/api/v1/owner/call-analytics").set(owner())).status).toBe(404);
+    expect((await request(app.getHttpServer()).get("/api/docs-json"))
+      .body.paths["/api/v1/owner/call-analytics"]).toBeUndefined();
   });
 
   it("enforces owner role and documents public/staff APIs", async () => {

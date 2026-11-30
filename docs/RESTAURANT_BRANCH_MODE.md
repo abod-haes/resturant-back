@@ -46,3 +46,13 @@ GitHub Actions run 46466003208, commit d4c25c4c7eed120060fdb71ed1252a78371355b0:
 - Architecture, typecheck, lint, build: skipped by fail-fast runner.
 - The original baseline CI already failed check:contract due to invalid YAML (run 46282506146). Remaining failures require baseline reproduction; they are not yet classified as confirmed pre-existing.
 - Follow-up workflow uses exact Jest file selection and a separate regression job against pinned main baseline to distinguish existing failures. No existing test or quality workflow is disabled.
+
+## Baseline comparison and corrections (2026-11-30)
+
+Run 46466668563: the focused migration job passed all steps (migration twice, checksum, two integration tests, architecture, typecheck, lint and build). The independent pinned main job reproduced the exact five failures: 65 passed/5 failed, compared with feature branch 67 passed/5 failed. No new integration failure was detected in that comparison.
+
+- Analytics was intentionally removed in commit 10a7887728c1c08575c77a75a231ec2a88965494. Do not restore the removed endpoints or audit browsing. Update obsolete analytics route tests to verify the remaining operational entitlement policy and tenant-scoped call history; explicitly verify analytics route absence.
+- Browser cookie tests must use the same Origin on login and refresh; retain denial for missing/untrusted origins. No production authentication code changed.
+- Repair malformed Web Push YAML pattern and remove duplicated older blocks, preserving the stricter expiration bounds.
+- Update obsolete deployment seed tests for the current Jubran script. The replacement seed is only executed against a newly created, disposable localhost test database, never against an existing operational database.
+- Run the full original verification sequence on the feature branch; do not change the original quality.yml. No test is skipped or marked as passing by override. Final verification remains pending.

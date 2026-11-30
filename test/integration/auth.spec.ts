@@ -183,7 +183,9 @@ describe("Authentication and RBAC against PostgreSQL", () => {
   });
 
   it("uses an HttpOnly browser cookie and enforces Origin on cookie operations", async () => {
-    const signed = await login(primary,"web");
+    const signed = await request(app.getHttpServer()).post("/api/v1/auth/login")
+      .set("Origin", "http://localhost:5173")
+      .send({ username: primary, password: PASSWORD, client: "web" });
     expect(signed.status).toBe(200);
     expect(signed.body.data.refreshToken).toBeUndefined();
     const cookies = signed.headers["set-cookie"];
@@ -195,6 +197,9 @@ describe("Authentication and RBAC against PostgreSQL", () => {
     const denied = await request(app.getHttpServer()).post("/api/v1/auth/refresh")
       .set("Cookie",cookie).send({});
     expect(denied.status).toBe(401);
+    const foreignOrigin = await request(app.getHttpServer()).post("/api/v1/auth/refresh")
+      .set("Cookie", cookie).set("Origin", "https://untrusted.example.test").send({});
+    expect(foreignOrigin.status).toBe(401);
     const allowed = await request(app.getHttpServer()).post("/api/v1/auth/refresh")
       .set("Cookie",cookie).set("Origin","http://localhost:5173").send({});
     expect(allowed.status).toBe(200);

@@ -12,9 +12,9 @@ test("production Dockerfile includes all referenced deployment scripts", async (
   assert.ok(matches.length > 0, "Dockerfile must package deployment scripts");
   const paths = matches.flatMap(match => match[1].trim().split(/\s+/))
     .filter(path => path.startsWith("/app/scripts/"));
-  assert.ok(paths.includes("/app/scripts/seed-complete.mjs"),
-    "The complete seed must be available in the production container");
-  assert.ok(!paths.some(path => /seed-demo|seed-staging-accounts/.test(path)),
+  assert.ok(paths.includes("/app/scripts/seed-jubran.mjs"),
+    "The current Jubran seed must be available in the production container");
+  assert.ok(!paths.some(path => /seed-demo|seed-staging-accounts|seed-complete/.test(path)),
     "Removed seed scripts must not be referenced by Dockerfile");
   for (const path of paths) await access(join(root, path.replace(/^\/app\//, "")));
 });

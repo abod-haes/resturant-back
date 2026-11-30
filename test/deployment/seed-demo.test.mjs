@@ -7,57 +7,62 @@ import pg from "pg";
 
 const require = createRequire(import.meta.url);
 const { verifyPassword } = require("../../dist/common/crypto/password.js");
-const seedScript = new URL("../../scripts/seed-complete.mjs", import.meta.url);
-const databaseUrl = process.env.DATABASE_URL;
-const confirmation = "I_UNDERSTAND_THIS_WRITES_TO_STAGING";
+const seedScript = new URL("../../scripts/seed-jubran.mjs", import.meta.url);
+const migrationScript = new URL("../../scripts/migrate.mjs", import.meta.url);
 
-test("complete seed creates QR, meals and staff once and keeps existing passwords", async () => {
-  assert.ok(databaseUrl, "A dedicated migrated test database is required");
-  const initialPassword = randomBytes(20).toString("base64url");
-  const env = {
-    ...process.env, APP_ENV: "staging", SEED_FULL_CONFIRM: confirmation,
-    SEED_PASSWORD_DEMO_YASMIN_OWNER: initialPassword,
-  };
-  const runSeed = (args = [], overrides = {}) =>
-    execFileSync(process.execPath, [seedScript.pathname, ...args], {
-      env: { ...env, ...overrides }, stdio: "pipe", encoding: "utf8",
-    });
-  assert.throws(() => runSeed([], { APP_ENV: "production" }), /SEED_FULL_CONFIRM/);
-  assert.match(runSeed(["--dry-run"]), /DRY RUN successful/);
-
-  const pool = new pg.Pool({ connectionString: databaseUrl });
+test("Jubran replacement seed dry-run rolls back and committed data is complete in disposable PostgreSQL", async () => {
+  assert.equal(process.env.NODE_ENV, "test");
+  assert.ok(process.env.DATABASE_URL);
+  const url = new URL(process.env.DATABASE_URL);
+  assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
+  assert.ok(url.pathname.endsWith("_test"));
+  const database = "jubran_" + randomBytes(8).toString("hex") + "_test";
+  const admin = new pg.Client({ connectionString: url.toString() });
+  let created = false;
+  let pool;
   try {
-    const before = await pool.query("SELECT count(*)::int AS total FROM restaurants WHERE slug IN ('yasmin','ward')");
-    assert.equal(before.rows[0].total, 0, "Dry-run must not persist demo restaurants");
-    runSeed();
-    runSeed([], { SEED_PASSWORD_DEMO_YASMIN_OWNER: randomBytes(20).toString("base64url") });
+    await admin.connect();
+    await admin.query('CREATE DATABASE "' + database + '"');
+    created = true;
+    url.pathname = "/" + database;
+    const password = randomBytes(20).toString("base64url");
+    const env = {
+      ...process.env, DATABASE_URL: url.toString(), APP_ENV: "staging",
+      SEED_FULL_CONFIRM: "I_UNDERSTAND_THIS_WRITES_TO_STAGING",
+      SEED_REPLACE_CONFIRM: "DELETE_ALL_RESTAURANT_DATA",
+      SEED_PASSWORD_JUBRAN_OWNER: password,
+      SEED_JUBRAN_LOGO_URL: "",
+    };
+    const run = (script, args = [], overrides = {}) => execFileSync(process.execPath,
+      [script.pathname, ...args], { env: { ...env, ...overrides }, stdio: "pipe", encoding: "utf8" });
+    run(migrationScript);
+    pool = new pg.Pool({ connectionString: url.toString() });
+    assert.throws(() => run(seedScript, [], { APP_ENV: "production" }), /SEED_FULL_CONFIRM/);
+    assert.throws(() => run(seedScript, [], { SEED_REPLACE_CONFIRM: "" }), /replacement confirmation/);
+    assert.match(run(seedScript, ["--dry-run"]), /DRY RUN successful/);
+    assert.equal((await pool.query("SELECT count(*)::int AS total FROM restaurants")).rows[0].total, 0);
 
-    const owners = await pool.query(`SELECT username,password_hash FROM users
-      WHERE username IN ('demo.yasmin.owner','demo.ward.owner') ORDER BY username`);
-    assert.equal(owners.rowCount, 2);
-    const yasmin = owners.rows.find(row => row.username === "demo.yasmin.owner");
-    assert.equal(await verifyPassword(initialPassword, yasmin.password_hash), true,
-      "Rerun must preserve existing credentials");
-
-    const employee = await pool.query(`SELECT count(*)::int AS total FROM users
-      WHERE role='EMPLOYEE' AND username LIKE 'demo.%'`);
-    assert.equal(employee.rows[0].total, 4);
-    const branches = await pool.query(`SELECT count(*)::int AS total FROM branches
-      WHERE slug IN ('yasmin-main','ward-main')`);
-    assert.equal(branches.rows[0].total, 2);
-
-    const products = await pool.query(`SELECT count(*)::int AS total FROM products
-      WHERE branch_id IN (SELECT id FROM branches WHERE slug IN ('yasmin-main','ward-main'))`);
-    assert.equal(products.rows[0].total, 32);
-    const tables = await pool.query(`SELECT count(*)::int AS total FROM restaurant_tables
-      WHERE branch_id IN (SELECT id FROM branches WHERE slug IN ('yasmin-main','ward-main'))`);
-    assert.equal(tables.rows[0].total, 10);
-    const qr = await pool.query(`SELECT count(*)::int AS total FROM qr_credentials
-      WHERE table_id IN (SELECT id FROM restaurant_tables
-      WHERE branch_id IN (SELECT id FROM branches WHERE slug IN ('yasmin-main','ward-main')))
-      AND revoked_at IS NULL`);
-    assert.equal(qr.rows[0].total, 10);
+    // The current seed is deliberately destructive; only the newly created disposable DB is used.
+    // Do not print stdout, which contains generated test-only passwords.
+    assert.match(run(seedScript), /Replacement seed committed/);
+    const restaurants = await pool.query("SELECT slug,branch_mode FROM restaurants");
+    assert.deepEqual(restaurants.rows, [{ slug: "jubran", branch_mode: "single" }]);
+    const owner = await pool.query("SELECT password_hash FROM users WHERE username='jubran.owner'");
+    assert.equal(owner.rowCount, 1);
+    assert.equal(await verifyPassword(password, owner.rows[0].password_hash), true);
+    for (const [table, count] of [
+      ["branches", 1], ["categories", 12], ["products", 80], ["floors", 2],
+      ["areas", 4], ["restaurant_tables", 50], ["qr_credentials", 50], ["users", 14],
+    ]) {
+      assert.equal((await pool.query("SELECT count(*)::int AS total FROM " + table)).rows[0].total, count, table);
+    }
+    assert.equal((await pool.query("SELECT count(*)::int AS total FROM qr_credentials WHERE revoked_at IS NULL")).rows[0].total, 50);
   } finally {
-    await pool.end();
+    if (pool) await pool.end();
+    try {
+      if (created) await admin.query('DROP DATABASE "' + database + '"');
+    } finally {
+      await admin.end();
+    }
   }
 });

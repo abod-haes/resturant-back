@@ -191,10 +191,9 @@ describe("Manual plan subscriptions and tenant entitlements (PostgreSQL)", () =>
       graceDays: 7, canOperate: true,
       entitlements: { maxBranches: 2, maxTables: 50, maxEmployees: 10, features },
     });
-    const analyticsDenied = await request(app.getHttpServer()).get("/api/v1/owner/call-analytics")
-      .set("Authorization", "Bearer " + ownerToken);
-    expect(analyticsDenied.status).toBe(403);
-    expect(analyticsDenied.body.error.code).toBe("PLAN_FEATURE_DISABLED");
+    // The analytics HTTP route was removed in 10a7887; the entitlement policy remains.
+    await expect(app.get(SubscriptionsService).assertOperational(restaurantId, "analytics"))
+      .rejects.toMatchObject({ response: { code: "PLAN_FEATURE_DISABLED" }, status: 403 });
     const again = await request(app.getHttpServer()).post("/api/v1/admin/subscriptions/" + subscriptionId + "/activate")
       .set(admin()).send({ graceDays: 7 });
     expect(again.status).toBe(409);
@@ -235,11 +234,12 @@ describe("Manual plan subscriptions and tenant entitlements (PostgreSQL)", () =>
       effectiveStatus: "active", canOperate: true,
       graceDays: 5, entitlements: { maxTables: 80, features: { ...features, analytics: true } },
     });
-    const nowEnabled = await request(app.getHttpServer()).get("/api/v1/owner/call-analytics")
+    await expect(app.get(SubscriptionsService).assertOperational(restaurantId, "analytics"))
+      .resolves.toBeUndefined();
+    const ownerSubscription = await request(app.getHttpServer()).get("/api/v1/owner/subscription")
       .set("Authorization", "Bearer " + ownerToken);
-    expect(nowEnabled.status).toBe(200);
-    expect(nowEnabled.body.data.summary.totalCalls).toBe(0);
-    expect(nowEnabled.body.data.daily).toHaveLength(30);
+    expect(ownerSubscription.status).toBe(200);
+    expect(ownerSubscription.body.data.subscription.entitlements.features.analytics).toBe(true);
     expect(renewed.body.data.startsAt).toBe(oldStartsAt);
     expect(new Date(renewed.body.data.endsAt).getTime()).toBeGreaterThan(oldEndsAt);
     const terms = await pool.query(
