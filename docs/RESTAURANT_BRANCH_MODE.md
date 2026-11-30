@@ -23,7 +23,7 @@ Use the existing migration runner, first on an isolated test database:
 npm run db:migrate
 npm run db:migrate
 npm run db:migrate:check
-npm run test:integration -- --testPathPatterns=restaurant-branch-mode-migration
+npx --no-install jest --config jest.config.cjs --runInBand --runTestsByPath test/integration/restaurant-branch-mode-migration.spec.ts
 ```
 Run the remaining repository gates and the full BR-01 acceptance suite before release.
 No production migration, reseed, deployment or merge authorized.
@@ -35,3 +35,14 @@ Migration history is forward-only; do not edit an applied migration.
 - Local PostgreSQL and installed repository dependencies were not available. No integration, build, lint or typecheck pass is claimed.
 - Existing deployment seed test references scripts/seed-complete.mjs, absent from the baseline tree. This pre-existing mismatch must be assessed before claiming the complete CI pipeline passes. Do not execute the destructive seed against production.
 - BR-B02 through BR-B09 remain pending until BR-B01 is verified.
+
+## BR-B01 verification attempt 1 (2026-11-30)
+
+GitHub Actions run 46466003208, commit d4c25c4c7eed120060fdb71ed1252a78371355b0:
+- Install, PostgreSQL 17 startup, migration, migration reapply and checksum gate: PASS.
+- New migration integration suite: PASS (2 tests); existing database schema, onboarding, branches/menu, tables/QR, platform admins and health suites: PASS.
+- The npm script's positional test/integration path also selected all other integration suites despite the extra pattern. Full suite: 67 passed, 5 failed; 7 suites passed, 4 failed.
+- Failures: visits-calls (analytics 404), plans-subscriptions (analytics 404 twice), auth (cookie refresh 401), Swagger completeness (invalid canonical YAML).
+- Architecture, typecheck, lint, build: skipped by fail-fast runner.
+- The original baseline CI already failed check:contract due to invalid YAML (run 46282506146). Remaining failures require baseline reproduction; they are not yet classified as confirmed pre-existing.
+- Follow-up workflow uses exact Jest file selection and a separate regression job against pinned main baseline to distinguish existing failures. No existing test or quality workflow is disabled.
