@@ -145,6 +145,59 @@ describe("Authentication and RBAC against PostgreSQL", () => {
     expect(response.body.data.sessionId).toBeUndefined();
   });
 
+  it("returns branch mode and a deterministic, role-scoped active default branch", async () => {
+    const route = "/api/v1/auth/restaurant-identity";
+    const signedOwner = await login(owner);
+    const signedStaff = await login(staff);
+    const signedAdmin = await login(primary);
+    expect(signedOwner.status).toBe(200);
+    expect(signedStaff.status).toBe(200);
+    expect(signedAdmin.status).toBe(200);
+    const read = (token: string) => request(app.getHttpServer()).get(route)
+      .set("Authorization", "Bearer " + token);
+    const ownerToken = signedOwner.body.data.accessToken as string;
+    const employeeToken = signedStaff.body.data.accessToken as string;
+    expect((await request(app.getHttpServer()).get(route)).status).toBe(401);
+    expect((await read(signedAdmin.body.data.accessToken)).status).toBe(403);
+    const original = await pool.query("SELECT branch_mode FROM restaurants WHERE id=$1", [restaurantA]);
+    const otherOwnerBranch = randomUUID();
+    const otherEmployeeBranch = randomUUID();
+    try {
+      await pool.query("UPDATE restaurants SET branch_mode='single' WHERE id=$1", [restaurantA]);
+      const single = await read(ownerToken);
+      expect(single.status).toBe(200);
+      expect(single.body.data).toMatchObject({ id: restaurantA, branchMode: "single", defaultBranchId: branchA, branding: expect.any(Object) });
+      await pool.query("UPDATE restaurants SET branch_mode='multi' WHERE id=$1", [restaurantA]);
+      await pool.query("INSERT INTO branches (id,restaurant_id,name,slug,created_at) VALUES ($1,$2,$3,$4,$5)",
+        [otherOwnerBranch,restaurantA,"Earlier branch","branch-" + otherOwnerBranch,"2000-01-01T00:00:00Z"]);
+      await pool.query("INSERT INTO branches (id,restaurant_id,name,slug,created_at) VALUES ($1,$2,$3,$4,$5)",
+        [otherEmployeeBranch,restaurantB,"Earlier employee tenant branch","branch-" + otherEmployeeBranch,"2000-01-01T00:00:00Z"]);
+      const multi = await read(ownerToken);
+      expect(multi.status).toBe(200);
+      expect(multi.body.data).toMatchObject({ id: restaurantA, branchMode: "multi", defaultBranchId: otherOwnerBranch });
+      const employee = await read(employeeToken);
+      expect(employee.status).toBe(200);
+      expect(employee.body.data).toMatchObject({ id: restaurantB, branchMode: "multi", defaultBranchId: branchB });
+      // Same creation timestamp: the smaller PostgreSQL UUID is the stable tie-breaker.
+      await pool.query("UPDATE branches SET created_at=(SELECT created_at FROM branches WHERE id=$1) WHERE id=$2", [branchA,otherOwnerBranch]);
+      const firstById = await pool.query("SELECT id FROM branches WHERE restaurant_id=$1 ORDER BY created_at,id LIMIT 1", [restaurantA]);
+      expect((await read(ownerToken)).body.data.defaultBranchId).toBe(firstById.rows[0].id);
+      await pool.query("UPDATE branches SET is_active=false WHERE id=$1", [otherOwnerBranch]);
+      expect((await read(ownerToken)).body.data.defaultBranchId).toBe(branchA);
+      // A pre-existing inactive-only tenant has no usable default; never invent an ID.
+      await pool.query("UPDATE branches SET is_active=false WHERE id=$1", [branchA]);
+      const unavailable = await read(ownerToken);
+      expect(unavailable.status).toBe(200);
+      expect(unavailable.body.data).toMatchObject({ branchMode: "multi", defaultBranchId: null });
+      await pool.query("UPDATE branches SET is_active=false WHERE id=$1", [branchB]);
+      expect((await read(employeeToken)).status).toBe(401);
+    } finally {
+      await pool.query("UPDATE branches SET is_active=true WHERE id=ANY($1::uuid[])", [[branchA,branchB]]);
+      await pool.query("DELETE FROM branches WHERE id=ANY($1::uuid[])", [[otherOwnerBranch,otherEmployeeBranch]]);
+      await pool.query("UPDATE restaurants SET branch_mode=$2 WHERE id=$1", [restaurantA,original.rows[0].branch_mode]);
+    }
+  });
+
   it("rejects cross-tenant owner or employee resource access and undefined roles", async () => {
     const signedOwner = await login(owner);
     const ownerBearer = "Bearer " + signedOwner.body.data.accessToken;

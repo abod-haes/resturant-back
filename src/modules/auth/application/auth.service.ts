@@ -76,13 +76,21 @@ export class AuthService {
       throw new ForbiddenException("Restaurant account required");
     }
     const restaurant = await this.database.db.selectFrom("restaurants")
-      .select(["id", "name", "subdomain", "logo_url", "primary_color", "secondary_color", "font_family", "menu_font_family"])
+      .select(["id", "name", "subdomain", "logo_url", "primary_color", "secondary_color", "font_family", "menu_font_family", "branch_mode"])
+      .select(sql<string | null>`(
+        SELECT b.id FROM branches b
+        WHERE b.restaurant_id = restaurants.id AND b.is_active
+          AND (${principal.role === "RESTAURANT_OWNER"} OR b.id = ${principal.branchId}::uuid)
+        ORDER BY b.created_at ASC, b.id ASC
+        LIMIT 1
+      )`.as("default_branch_id"))
       .where("id", "=", principal.restaurantId)
       .where("is_active", "=", true)
       .executeTakeFirst();
     if (!restaurant) throw new ForbiddenException("Restaurant unavailable");
     return {
       id: restaurant.id, name: restaurant.name, subdomain: restaurant.subdomain,
+      branchMode: restaurant.branch_mode, defaultBranchId: restaurant.default_branch_id,
       branding: {
         logoUrl: restaurant.logo_url, logoPath: managedImagePath(restaurant.logo_url, restaurant.id, this.config.mediaStorage?.publicOrigin), primaryColor: restaurant.primary_color,
         secondaryColor: restaurant.secondary_color, menuFontFamily: restaurant.menu_font_family, fontFamily: restaurant.font_family,

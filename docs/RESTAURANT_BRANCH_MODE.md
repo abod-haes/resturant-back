@@ -1,6 +1,6 @@
 # BR-01 — Restaurant branch mode
 
-Status: **BR-B01–B03 verified; BR-B04 transition acceptance pending verification. Do not deploy.**
+Status: **BR-B01–B04 verified; BR-B05 identity implementation pending verification. Do not deploy.**
 Baseline: e35d34084b77ee92bf6337e88bd0694dc47644d1 (`main`).
 Working branch: `feature/restaurant-branch-mode`.
 
@@ -93,3 +93,11 @@ Run 46469950983 at 2be77e633cd2eb8029122258976255ec600e4674: all quality gates p
 ## BR-B04 mode transitions
 
 The mode writer introduced in BR-B02 already uses the restaurant row lock shared with branch creation and state changes (BR-B03). No duplicate service or endpoint is needed. Upgrade changes only restaurants.branch_mode and audit metadata; downgrade requires exactly one registered and active branch. Existing inactive branches count towards the total. Neither transition recreates or deletes any branch. New acceptance tests verify preserved IDs/slugs/menu records, both active and inactive second-branch conflicts, zero and inactive-only legacy conflicts, audit trail, and concurrent downgrade vs creation (only one legal winner). Full CI pending.
+
+## BR-B04 acceptance
+
+Run 46470541977 at 06fdbc8d9584c652b2b3cc063ec05dc352dbf9d6: all quality gates passed; unit 68/68, integration 78/78, E2E 3/3, deployment 2/2, focused migration 2/2. BR-B04 closed.
+
+## BR-B05 authenticated identity
+
+GET /api/v1/auth/restaurant-identity adds required branchMode and nullable defaultBranchId. Owner default is the earliest active registered branch (created_at, id); employee default is only the assigned active branch. Single statement reads both values from the authenticated tenant. No active owner branch returns null; existing inactive employee authentication denial is unchanged. No new endpoint or changes to branding PATCH, login, public QR/menu or authorization. OpenAPI separates the unchanged branding response from the extended authenticated identity. Added contract fixtures and real PostgreSQL coverage for ordering, inactive fallback, null and roles. Full CI pending.

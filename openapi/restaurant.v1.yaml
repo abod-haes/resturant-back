@@ -32,7 +32,7 @@ components:
         expiresAt: { type: string, format: date-time }
         user: { $ref: '#/components/schemas/AuthUser' }
         refreshToken: { type: string, description: Returned only for mobile clients }
-    AuthenticatedRestaurantIdentity:
+    RestaurantBrandingIdentity:
       type: object
       required: [id, name, subdomain, branding]
       properties:
@@ -40,6 +40,16 @@ components:
         name: { type: string }
         subdomain: { type: [string, 'null'] }
         branding: { $ref: '#/components/schemas/RestaurantBranding' }
+    AuthenticatedRestaurantIdentity:
+      type: object
+      required: [id, name, subdomain, branding, branchMode, defaultBranchId]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        subdomain: { type: [string, 'null'] }
+        branding: { $ref: '#/components/schemas/RestaurantBranding' }
+        branchMode: { type: string, enum: [single, multi] }
+        defaultBranchId: { type: [string, 'null'], format: uuid, description: "First active branch for owners; assigned active branch for employees; null if unavailable." }
     ApiError:
       type: object
       required: [error, requestId]
@@ -1187,7 +1197,7 @@ paths:
                 type: object
                 required: [data]
                 properties:
-                  data: { $ref: '#/components/schemas/AuthenticatedRestaurantIdentity' }
+                  data: { $ref: '#/components/schemas/RestaurantBrandingIdentity' }
         '400': { description: Invalid branding patch }
         '403': { description: Restaurant owner required }
 
@@ -2031,7 +2041,7 @@ paths:
       operationId: authRestaurantIdentity
       tags: [Authentication]
       security: [{ bearerAuth: [] }]
-      description: Owner or employee only. Restaurant scope is taken from the authenticated principal; no restaurant ID input. Does not require a ready public domain or active subscription.
+      description: Owner or employee only. Restaurant scope is taken from the authenticated principal; no restaurant ID input. Does not require a ready public domain or active subscription. Owner default branch is the earliest active branch ordered by creation time and ID; employees only receive their assigned active branch.
       responses:
         '200':
           description: Current restaurant identity

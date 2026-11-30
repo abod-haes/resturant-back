@@ -10,7 +10,9 @@
         "primaryColor": "#D4AF37",
         "secondaryColor": "#111111",
         "fontFamily": "cairo"
-      }
+      },
+      "branchMode": "multi",
+      "defaultBranchId": "123e4567-e89b-42d3-a456-426614174010"
     }
   },
   "employeePendingDomain": {
@@ -23,7 +25,24 @@
         "primaryColor": "#174C35",
         "secondaryColor": null,
         "fontFamily": "system"
-      }
+      },
+      "branchMode": "single",
+      "defaultBranchId": "123e4567-e89b-42d3-a456-426614174011"
+    }
+  },
+  "ownerWithoutActiveBranch": {
+    "data": {
+      "id": "123e4567-e89b-42d3-a456-426614174000",
+      "name": "Demo restaurant",
+      "subdomain": "demo",
+      "branding": {
+        "logoUrl": null,
+        "primaryColor": "#D4AF37",
+        "secondaryColor": "#111111",
+        "fontFamily": "cairo"
+      },
+      "branchMode": "single",
+      "defaultBranchId": null
     }
   }
 }

@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from "class-validator";
 import { BrandingDto } from "../../../common/tenancy/branding.dto";
-import type { PlatformRole, Department } from "../../../database/database.types";
+import type { PlatformRole, Department, RestaurantBranchMode } from "../../../database/database.types";
 
 export class LoginDto {
   @ApiProperty({ example: "owner_1", minLength: 3, maxLength: 64 })
@@ -76,6 +76,8 @@ export class ChangedResponseDto {
 }
 
 export class AuthenticatedRestaurantIdentityDto {
+  @ApiProperty({ enum: ["single", "multi"] }) branchMode!: RestaurantBranchMode;
+  @ApiProperty({ type: String, format: "uuid", nullable: true, description: "First active branch for owners; assigned active branch for employees; null if unavailable" }) defaultBranchId!: string | null;
   @ApiProperty({ format: "uuid" }) id!: string;
   @ApiProperty() name!: string;
   @ApiProperty({ type: String, nullable: true }) subdomain!: string | null;
