@@ -152,3 +152,12 @@ HAVING count(b.id)=0 OR count(b.id) FILTER (WHERE b.is_active)=0;
 ```
 - Legacy empty/inactive-only tenants need explicit recovery rather than fabricating a default ID. Backfill updates restaurant timestamps where existing triggers apply. No branch data removed.
 - Existing dependency install uses npm install (repository has no committed lockfile); no new dependencies. Real client smoke and delivery, production backup/restore and load remain NOT RUN. UI implementation/accessibility are separate frontend scope.
+
+
+## BR-FINAL-CLOSE — nullable contract correction
+
+Issue #35: explicitly document the eight nullable primitive fields in UserDto, BranchDto, CallHistoryDto and BranchCallSettingsDto; keep existing required/optional semantics. Runtime OpenAPI 0.12.3 and draft inventory 0.12.3-draft. The integration Swagger regression asserts each primitive, nullability, requiredness and UUID format. No service, validation, migration, QR or production configuration changes. Final closure requires fresh CI evidence, the actual generated artifact, frontend contract synchronization and verified main CI. No production actions taken.
+
+### BR-FINAL-CLOSE first verification and security follow-up
+
+Run 46621924326 at 707d3d6828c51660b5a4a2aafbddab73896cc094: architecture, contract, typecheck, lint, migrations/reapply/check, unit 68/68, integration 83/83 (including #35 regression), E2E 4/4, build, deployment script tests and 107-operation runtime export passed. Full npm audit failed: 19 moderate and one high finding, involving glob/minimatch (development toolchain) and sharp/libvips/libheif/librsvg. Artifact 15472454606 is not the final approved release artifact. Candidate remediation pins sharp 0.35.6 and targeted glob 14.0.6/minimatch 11.0.9 overrides rather than a forced framework upgrade. Existing image/QR tests must rerun; no upload logic or database changes. Require fresh full and production-only audits and every existing gate before merging. No production changes.

@@ -21,7 +21,7 @@ export class BranchDto {
   @ApiProperty({ format: "uuid" }) id!: string;
   @ApiProperty() name!: string;
   @ApiProperty() slug!: string;
-  @ApiProperty({ nullable: true }) currency!: string | null;
+  @ApiProperty({ type: String, nullable: true }) currency!: string | null;
   @ApiProperty() isActive!: boolean;
   @ApiProperty({ format: "date-time" }) createdAt!: string;
 }

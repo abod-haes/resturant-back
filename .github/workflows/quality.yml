@@ -63,3 +63,6 @@ jobs:
           retention-days: 60
       - run: node --test test/deployment/dockerfile-scripts.test.mjs
       - run: node --test test/deployment/seed-demo.test.mjs
+
+      - run: npm audit --omit=dev
+      - run: npm audit
