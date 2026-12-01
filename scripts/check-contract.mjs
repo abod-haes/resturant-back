@@ -11,7 +11,7 @@ if (spec.errors.length) {
 }
 const doc = spec.toJS();
 if (!doc || typeof doc !== "object" || doc.openapi !== "3.1.0" ||
-  doc.info?.version !== "0.12.2-draft" || !doc.paths || !doc.components?.schemas) {
+  doc.info?.version !== "0.12.3-draft" || !doc.paths || !doc.components?.schemas) {
   throw new Error("OpenAPI root, version or schemas missing");
 }
 const ops = new Set();

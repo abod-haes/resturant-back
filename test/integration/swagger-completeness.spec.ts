@@ -61,6 +61,29 @@ describe("Complete executable Swagger coverage (PostgreSQL)", () => {
     expect(paths["/api/v1/owner/branches/{branchId}"].patch.responses["409"].description).toContain("LAST_ACTIVE_BRANCH");
   });
 
+  it("exports explicit nullable primitive types and preserves requiredness (issue #35)", async () => {
+    const response = await request(app.getHttpServer()).get("/api/docs-json");
+    expect(response.status).toBe(200);
+    expect(response.body.info.version).toBe("0.12.3");
+    const schemas = response.body.components.schemas;
+    const fields = [
+      { dto: "UserDto", field: "restaurantId", type: "string", required: true, format: "uuid" },
+      { dto: "UserDto", field: "branchId", type: "string", required: true, format: "uuid" },
+      { dto: "BranchDto", field: "currency", type: "string", required: true },
+      { dto: "CallHistoryDto", field: "tableLabel", type: "string", required: false },
+      { dto: "CallHistoryDto", field: "branchName", type: "string", required: false },
+      { dto: "BranchCallSettingsDto", field: "enabled", type: "boolean", required: false },
+      { dto: "BranchCallSettingsDto", field: "waiterEnabled", type: "boolean", required: false },
+      { dto: "BranchCallSettingsDto", field: "hookahEnabled", type: "boolean", required: false },
+    ];
+    for (const { dto, field, type, required, format } of fields) {
+      const schema = schemas[dto];
+      expect(schema.properties[field]).toMatchObject({ type, nullable: true });
+      if (format) expect(schema.properties[field].format).toBe(format);
+      expect((schema.required ?? []).includes(field)).toBe(required);
+    }
+  });
+
   it("keeps canonical YAML and Nest runtime operation inventories in exact parity", async () => {
     const response = await request(app.getHttpServer()).get("/api/docs-json");
     expect(response.status).toBe(200);

@@ -152,3 +152,8 @@ HAVING count(b.id)=0 OR count(b.id) FILTER (WHERE b.is_active)=0;
 ```
 - Legacy empty/inactive-only tenants need explicit recovery rather than fabricating a default ID. Backfill updates restaurant timestamps where existing triggers apply. No branch data removed.
 - Existing dependency install uses npm install (repository has no committed lockfile); no new dependencies. Real client smoke and delivery, production backup/restore and load remain NOT RUN. UI implementation/accessibility are separate frontend scope.
+
+
+## BR-FINAL-CLOSE — nullable contract correction
+
+Issue #35: explicitly document the eight nullable primitive fields in UserDto, BranchDto, CallHistoryDto and BranchCallSettingsDto; keep existing required/optional semantics. Runtime OpenAPI 0.12.3 and draft inventory 0.12.3-draft. The integration Swagger regression asserts each primitive, nullability, requiredness and UUID format. No service, validation, migration, QR or production configuration changes. Final closure requires fresh CI evidence, the actual generated artifact, frontend contract synchronization and verified main CI. No production actions taken.

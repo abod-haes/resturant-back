@@ -15,9 +15,9 @@ export class RestaurantCallSettingsDto {
   @IsOptional() @IsInt() @Min(60) @Max(1440) shiftAutoEndMinutes?: number;
 }
 export class BranchCallSettingsDto {
-  @ApiPropertyOptional() @IsOptional() @IsBoolean() enabled?: boolean | null;
-  @ApiPropertyOptional() @IsOptional() @IsBoolean() waiterEnabled?: boolean | null;
-  @ApiPropertyOptional() @IsOptional() @IsBoolean() hookahEnabled?: boolean | null;
+  @ApiPropertyOptional({ type: Boolean, nullable: true }) @IsOptional() @IsBoolean() enabled?: boolean | null;
+  @ApiPropertyOptional({ type: Boolean, nullable: true }) @IsOptional() @IsBoolean() waiterEnabled?: boolean | null;
+  @ApiPropertyOptional({ type: Boolean, nullable: true }) @IsOptional() @IsBoolean() hookahEnabled?: boolean | null;
   @ApiPropertyOptional({ enum: ["all_on_shift","department_on_shift"] })
   @IsOptional() @IsIn(["all_on_shift","department_on_shift"]) routingMode?: CallRoutingMode | null;
 }
@@ -71,8 +71,8 @@ export class CallHistoryDto {
   @ApiProperty() id!: string;
   @ApiProperty() branchId!: string;
   @ApiProperty() tableId!: string;
-  @ApiPropertyOptional({ nullable: true }) tableLabel?: string | null;
-  @ApiPropertyOptional({ nullable: true }) branchName?: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) tableLabel?: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) branchName?: string | null;
   @ApiProperty({ enum: ["waiter","hookah"] }) type!: CallType;
   @ApiProperty({ enum: ["queued","no_staff"] }) deliveryState!: CallDeliveryState;
   @ApiProperty() recipientsCount!: number;
