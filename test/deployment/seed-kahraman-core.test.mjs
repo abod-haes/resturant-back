@@ -7,11 +7,11 @@ function fixture({existing=false,missingImage=false}={}){
  const source={id:randomUUID(),slug:"jubran",branch_mode:"single"};
  const targetId=randomUUID(),branch=randomUUID(),category=randomUUID(),product=randomUUID(),floor=randomUUID(),area=randomUUID(),asset=randomUUID();
  const oldUrl="https://example.test/old.webp",newUrl="https://example.test/new.webp",newAsset=randomUUID();
- const data={branches:[{id:branch,name:"Branch"}],categories:[{id:category,branch_id:branch,image_media_id:asset,image_url:oldUrl}],products:[{id:product,branch_id:branch,category_id:category,price_minor:12345}],product_images:[{id:randomUUID(),branch_id:branch,product_id:product,media_asset_id:asset,url:oldUrl}],floors:[{id:floor,branch_id:branch}],areas:[{id:area,branch_id:branch,floor_id:floor}],restaurant_tables:[{id:randomUUID(),branch_id:branch,area_id:area,qr_enabled:true}],restaurant_call_settings:[],branch_call_settings:[]};
+ const data={branches:[{id:branch,name:"Branch"}],categories:[{id:category,branch_id:branch,image_media_id:asset,image_url:oldUrl}],products:[{id:product,branch_id:branch,category_id:category,price_minor:12345}],product_images:[{id:randomUUID(),branch_id:branch,product_id:product,media_asset_id:asset,url:oldUrl}],floors:[{id:floor,branch_id:branch}],areas:[{id:area,branch_id:branch,floor_id:floor}],restaurant_tables:[{id:randomUUID(),branch_id:branch,area_id:area,qr_enabled:true}],restaurant_call_settings:[{restaurant_id:source.id,enabled:true,waiter_enabled:true,hookah_enabled:true,routing_mode:"department_on_shift",shift_auto_end_minutes:720}],branch_call_settings:[{branch_id:branch,enabled:true,waiter_enabled:true,hookah_enabled:true,routing_mode:"department_on_shift"}]};
  const writes=[];
  const client={async query(sql,values){
   if(sql.startsWith("SELECT id FROM restaurants"))return {rowCount:existing?1:0};
-  if(sql.startsWith("SELECT * FROM ")){const table=sql.split(" ")[3];assert.equal(values[0],table==="branch_call_settings"?branch:source.id);return {rows:data[table]};}
+  if(sql.startsWith("SELECT * FROM ")){const table=sql.split(" ")[3];if(table.endsWith("call_settings"))assert.doesNotMatch(sql,/ORDER BY id/);assert.equal(values[0],table==="branch_call_settings"?branch:source.id);return {rows:data[table]};}
   const match=/^INSERT INTO (\w+) \(([^)]+)\) VALUES/.exec(sql);
   assert.ok(match,"Only scoped reads and inserts permitted");
   writes.push({table:match[1],row:Object.fromEntries(match[2].split(",").map((k,i)=>[k,values[i]]))});
@@ -41,6 +41,9 @@ test("clone uses new tenant IDs and remaps every relationship",async()=>{
  assert.match(row("qr_credentials").token_hash,/^[a-f0-9]{64}$/);
  assert.equal(row("users").username,"kahraman.owner");
  assert.equal(counts.products,1);
+ assert.equal(row("restaurant_call_settings").restaurant_id,f.input.targetId);
+ assert.equal(row("branch_call_settings").branch_id,row("branches").id);
+ assert.equal(row("restaurant_call_settings").routing_mode,"department_on_shift");
  assert.deepEqual(f.data,before);
 });
 test("existing target is rejected before inserts",async()=>{
