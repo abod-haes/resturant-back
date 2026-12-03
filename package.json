@@ -20,7 +20,8 @@
     "auth:bootstrap:primary": "node scripts/bootstrap-primary.mjs",
     "media:cleanup": "node dist/media-cleanup.js",
     "contract:export": "node dist/export-contract.js",
-    "db:seed:jubran": "node scripts/seed-jubran.mjs"
+    "db:seed:jubran": "node scripts/seed-jubran.mjs",
+    "db:seed:kahraman": "node scripts/seed-kahraman.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.0",
