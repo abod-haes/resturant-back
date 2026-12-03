@@ -21,11 +21,23 @@ export async function inspect(client) {
 }
 import {randomUUID,randomBytes} from "node:crypto";
 import {createRequire} from "node:module";
+import {pathToFileURL} from "node:url";
 import {S3Client} from "@aws-sdk/client-s3";
 import {cloneStructure} from "./seed-kahraman-core.mjs";
 import {createMediaClone} from "./seed-kahraman-media.mjs";
 import {cloneSubscription} from "./seed-kahraman-subscription.mjs";
 const require=createRequire(import.meta.url);
+export async function finalizeClone(client,media,{apply,targetId}){
+ if(apply){
+  try{
+   const result=await client.query("COMMIT");
+   if(result.command!=="COMMIT")throw new Error("Unexpected commit result");
+  }catch{throw new Error("COMMIT outcome uncertain; do not rerun or delete images; reconcile target "+targetId);}
+ }else{
+  await client.query("ROLLBACK");
+  await media.cleanup();
+ }
+}
 async function main(){
  const mode=process.argv.slice(2).join(" ");
  if(!["--inspect","--dry-run","--apply"].includes(mode))throw new Error("Supported modes: --inspect, --dry-run, --apply.");
@@ -65,12 +77,13 @@ async function main(){
   const subscription=await cloneSubscription(client,source.id,targetId);
   if(apply){
    commitAttempted=true;
-   try{await client.query("COMMIT");}catch{throw new Error("COMMIT outcome uncertain; do not rerun or delete images; reconcile target "+targetId);}
+   await finalizeClone(client,media,{apply:true,targetId});
    transaction=false;media=null;
    console.log(JSON.stringify({mode,targetId,counts,subscription,committed:true,owner:"kahraman.owner"},null,2));
   }else{
    await client.query("ROLLBACK");transaction=false;
-   await media.cleanup();media=null;
+   const rollbackMedia=media;media=null;
+   await rollbackMedia.cleanup();
    console.log(JSON.stringify({mode,counts,subscription,rolledBack:true},null,2));
   }
  }finally{
@@ -82,4 +95,6 @@ async function main(){
   }finally{storage?.destroy();await client.end().catch(()=>{});}
  }
 }
-main().catch(error=>{console.error(error.message);process.exitCode=1;});
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ main().catch(error=>{console.error(error.message);process.exitCode=1;});
+}
