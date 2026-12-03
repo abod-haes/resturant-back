@@ -73,6 +73,8 @@ export class CallHistoryDto {
   @ApiProperty() tableId!: string;
   @ApiPropertyOptional({ type: String, nullable: true }) tableLabel?: string | null;
   @ApiPropertyOptional({ type: String, nullable: true }) branchName?: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) floorName?: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) areaName?: string | null;
   @ApiProperty({ enum: ["waiter","hookah"] }) type!: CallType;
   @ApiProperty({ enum: ["queued","no_staff"] }) deliveryState!: CallDeliveryState;
   @ApiProperty() recipientsCount!: number;

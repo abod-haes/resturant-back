@@ -24,7 +24,7 @@ describe("QR sessions and shift-aware calls (PostgreSQL)", () => {
   let pool: Pool;
   let adminToken = "", ownerToken = "", employeeToken = "";
   let restaurantId = "", branchId = "", tableId = "", qrToken = "", visitToken = "";
-  let employeeId = "", otherBranchId = "";
+  let employeeId = "", otherBranchId = "", floorId = "", areaId = "";
   const gateway: PushGateway = {
     send: jest.fn(async () => ({ ok: true as const, id: "integration-expo-ticket" })),
     receipts: jest.fn(async (ids: readonly string[]) => Object.fromEntries(
@@ -98,10 +98,10 @@ describe("QR sessions and shift-aware calls (PostgreSQL)", () => {
     expect(active.status).toBe(200);
     ownerToken = await setPassword(username, INITIAL, CHANGED);
     const floor = await request(app.getHttpServer()).post(branch("floors")).set(owner()).send({ name: "Ground" });
-    expect(floor.status).toBe(201);
+    expect(floor.status).toBe(201); floorId = floor.body.data.id;
     const area = await request(app.getHttpServer()).post(branch("areas")).set(owner())
       .send({ floorId: floor.body.data.id, name: "Inside" });
-    expect(area.status).toBe(201);
+    expect(area.status).toBe(201); areaId = area.body.data.id;
     const table = await request(app.getHttpServer()).post(branch("tables")).set(owner())
       .send({ areaId: area.body.data.id, label: "Table one" });
     expect(table.status).toBe(201); tableId = table.body.data.id;
@@ -125,6 +125,7 @@ describe("QR sessions and shift-aware calls (PostgreSQL)", () => {
     await pool.query("DELETE FROM restaurant_call_settings WHERE restaurant_id=ANY($1::uuid[])", [restaurantIds]);
     await pool.query("DELETE FROM qr_credentials WHERE branch_id=ANY($1::uuid[])", [branchIds]);
     await pool.query("DELETE FROM restaurant_tables WHERE branch_id=ANY($1::uuid[])", [branchIds]);
+    await pool.query("UPDATE users SET assignment_scope='branch',floor_id=NULL,area_id=NULL WHERE id=ANY($1::uuid[])", [users]);
     await pool.query("DELETE FROM areas WHERE branch_id=ANY($1::uuid[])", [branchIds]);
     await pool.query("DELETE FROM floors WHERE branch_id=ANY($1::uuid[])", [branchIds]);
     await pool.query("DELETE FROM subscription_terms WHERE subscription_id=ANY($1::uuid[])", [subscriptionIds]);
@@ -182,12 +183,21 @@ describe("QR sessions and shift-aware calls (PostgreSQL)", () => {
     employeeId = created.body.data.id;
     users.push(employeeId); names.push(username);
     expect(created.body.data).not.toHaveProperty("password_hash");
+    expect(created.body.data).toMatchObject({ assignmentScope: "branch", floorId: null, areaId: null });
     employeeToken = await setPassword(username, STAFF, NEW_STAFF);
     const quota = await request(app.getHttpServer()).post("/api/v1/owner/employees")
       .set(owner()).send({ username: unique(), name: "Waiter Two", branchId, department: "waiter",
         initialPassword: STAFF });
     expect(quota.status).toBe(403);
     expect(quota.body.error.code).toBe("PLAN_LIMIT_REACHED");
+    const invalid = await request(app.getHttpServer()).patch("/api/v1/owner/employees/" + employeeId)
+      .set(owner()).send({ assignmentScope: "floor", floorId: randomUUID() });
+    expect(invalid.status).toBe(400);
+    const assigned = await request(app.getHttpServer()).patch("/api/v1/owner/employees/" + employeeId)
+      .set(owner()).send({ assignmentScope: "area", areaId });
+    expect(assigned.status).toBe(200);
+    expect(assigned.body.data).toMatchObject({ assignmentScope: "area", areaId, floorId,
+      floorName: "Ground", areaName: "Inside" });
     const shift = await request(app.getHttpServer()).post("/api/v1/employee/shifts/start")
       .set(auth(employeeToken));
     expect(shift.status).toBe(201);
