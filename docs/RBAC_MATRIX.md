@@ -14,6 +14,8 @@ Scope: GLOBAL, RESTAURANT, BRANCH, OWN_RESOURCE. Backend checks role + resource 
 | Categories/products/templates | support only (audited) | support only (audited) | own branch | deny | read published |
 | Tables/QR rotate/disable | support only (audited) | support only (audited) | own branch | deny | QR view if valid |
 | Employee accounts/password reset | support only (audited) | support only (audited) | own branch | deny | deny |
+| Employee assignment create/update | deny | deny | own restaurant and employee branch | deny | deny |
+| Device preference read/update | deny | deny | deny | own Expo device or own current-session web device | deny |
 | Shift start/end | deny | deny | end own employees | own shift | deny |
 | Calls/history/analytics | support only (audited) | support only (audited) | own branches | own branch relevant calls | create via valid QR session |
 | Owner alerts | support only (audited) | support only (audited) | own branches | deny | deny |

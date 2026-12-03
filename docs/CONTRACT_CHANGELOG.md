@@ -1,3 +1,6 @@
+## v0.12.4 — CALL-02 employee location and notification preferences (candidate)
+Add location assignment fields to owner employee create/update/list; extend employee call history with floorName and areaName; add GET/PATCH /employee/devices/{id}/preferences for Expo and session-scoped browser devices. Registration preference is optional and re-registration preserves existing values. No Customer API change. Additive migration defaults to branch and sound; no production migration. See [CALL_02_HANDOFF.md](CALL_02_HANDOFF.md). Runtime export and verification required.
+
 ## v0.12.3 — Nullable Swagger metadata (issue #35)
 Correct runtime OpenAPI primitive types for required nullable user UUIDs and branch currency, optional nullable call-history labels and optional nullable boolean branch call overrides. Preserve requiredness and existing validation and runtime behavior; null overrides inherit restaurant defaults, omitted overrides remain unchanged. No database migration or environment change for this fix. The canonical reference remains a draft inventory; consume the actual generated runtime artifact from CI. Verification and frontend repinning remain required.
 

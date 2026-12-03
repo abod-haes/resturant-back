@@ -116,3 +116,6 @@ UNAUTHORIZED, FORBIDDEN, NOT_FOUND, VALIDATION_ERROR, SUBSCRIPTION_INACTIVE, QR_
 ## BR-01 mode-specific contract
 - branchMode is single or multi; omitted create defaults to multi for legacy requests, omitted patch preserves value, null/invalid rejected. Both admin roles can set it. branchCount remains active-only. Multi-to-single requires exactly one registered active branch; 409 BRANCH_MODE_CONFLICT otherwise. No records recreated.
 - 409 SINGLE_BRANCH_LIMIT_REACHED, LAST_ACTIVE_BRANCH, BRANCH_MODE_CONFLICT; 403 PLAN_LIMIT_REACHED and FORBIDDEN; 404 NOT_FOUND. All use the existing error envelope. Owner or employee cannot set mode. Branch management endpoints require owner scope and operational subscription. No changes to existing branchId inputs or public routes. See RESTAURANT_BRANCH_MODE.md and owner/admin handoffs.
+
+## CALL-02 — candidate 0.12.4
+See [CALL_02_HANDOFF.md](CALL_02_HANDOFF.md) for additive employee location fields, preference endpoints, ownership, compatibility and latest-10 call history. Runtime Swagger export is required before consumer pinning.

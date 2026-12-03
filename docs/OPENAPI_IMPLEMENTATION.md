@@ -18,3 +18,6 @@ call.created, owner.alert.created, shift.updated, menu.updated: {eventId,eventTy
 CreateRestaurant, Restaurant, Plan, Subscription, Branch, Category, Product, Floor, Area, Table, Employee, Shift, ServiceCall, OwnerAlert, MenuResponse, VisitSession, ApiError, PageMeta. Define with Nest DTOs + class-validator or Zod and emit actual OpenAPI from code. Use discriminated error codes; ensure 401/403/404/409/410/422/429/500 documented.
 ## Unresolved implementation choices
 Explicit support access policy, plan grace semantics, exact refresh-token rotation transport, QR public URL scheme, and external owner alert provider must be signed off before production. Do not invent business approvals.
+
+## CALL-02 (0.12.4 candidate)
+Additive assignment fields and GET/PATCH /employee/devices/{id}/preferences documented in [CALL_02_HANDOFF.md](CALL_02_HANDOFF.md). Generated runtime spec remains authoritative.
