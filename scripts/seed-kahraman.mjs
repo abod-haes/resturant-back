@@ -39,10 +39,7 @@ export async function finalizeClone(client,media,{apply,targetId}){
  }
 }
 async function main(){
- const args=process.argv.slice(2);
- const skipImages=args.includes("--without-images");
- const mode=args.filter(a=>a!=="--without-images").join(" ");
- if(args.filter(a=>a==="--without-images").length>1)throw new Error("Duplicate option");
+ const mode=process.argv.slice(2).join(" ");
  if(!["--inspect","--dry-run","--apply"].includes(mode))throw new Error("Supported modes: --inspect, --dry-run, --apply.");
  const env=process.env;
  if(!env.DATABASE_URL)throw new Error("DATABASE_URL is required");
@@ -53,7 +50,7 @@ async function main(){
  }
  if(dry){
   const db=new URL(env.DATABASE_URL);
-  if(env.APP_ENV!=="staging"||env.SEED_KAHRAMAN_CONFIRM!=="ISOLATED_DATABASE_AND_STORAGE"||!db.pathname.endsWith("_test")||(!skipImages&&!env.MEDIA_S3_BUCKET?.endsWith("-test")))throw new Error("Dry run requires isolated staging DB ending _test and bucket ending -test");
+  if(env.APP_ENV!=="staging"||env.SEED_KAHRAMAN_CONFIRM!=="ISOLATED_DATABASE_AND_STORAGE"||!db.pathname.endsWith("_test")||!env.MEDIA_S3_BUCKET?.endsWith("-test"))throw new Error("Dry run requires isolated staging DB ending _test and bucket ending -test");
  }
  const client=new pg.Client({connectionString:env.DATABASE_URL,connectionTimeoutMillis:5000});
  let storage,media,transaction=false,commitAttempted=false,targetId;
@@ -65,31 +62,29 @@ async function main(){
   await client.query("SET LOCAL lock_timeout='5s'");
   const report=await inspect(client);
   if(!dry&&!apply){console.log(JSON.stringify(report,null,2));return;}
-  if(!skipImages&&report.unmanagedProductImages)throw new Error("Unmanaged product images require explicit independent import");
+  if(report.unmanagedProductImages)throw new Error("Unmanaged product images require explicit independent import");
   await client.query("SELECT pg_advisory_xact_lock(168456,20261203)");
   const {rows:[source]}=await client.query("SELECT * FROM restaurants WHERE slug=$1 FOR UPDATE",["jubran"]);
   const {parseRuntimeConfig}=require("../dist/common/config/runtime-config.js");
   const {hashPassword}=require("../dist/common/crypto/password.js");
   const config=parseRuntimeConfig(env);
-  if((!skipImages&&!config.mediaStorage)||!config.qrEncryptionKey)throw new Error("Media storage and QR configuration required");
-  if(!skipImages){
+  if(!config.mediaStorage||!config.qrEncryptionKey)throw new Error("Media storage and QR configuration required");
   const s=config.mediaStorage;
   storage=new S3Client({region:s.region,...(s.endpoint?{endpoint:s.endpoint}:{}),forcePathStyle:s.forcePathStyle,credentials:{accessKeyId:s.accessKeyId,secretAccessKey:s.secretAccessKey},maxAttempts:2});
   media=createMediaClone({sourceId:source.id,storage,bucket:s.bucket,publicOrigin:s.publicOrigin});
-  }else media={cleanup:async()=>{}};
   targetId=randomUUID();
-  const counts=await cloneStructure(client,{source,targetId,media,skipImages,qrKey:Buffer.from(config.qrEncryptionKey,"hex"),ownerHash:await hashPassword(apply?env.SEED_KAHRAMAN_OWNER_PASSWORD:randomBytes(24).toString("base64url"))});
+  const counts=await cloneStructure(client,{source,targetId,media,qrKey:Buffer.from(config.qrEncryptionKey,"hex"),ownerHash:await hashPassword(apply?env.SEED_KAHRAMAN_OWNER_PASSWORD:randomBytes(24).toString("base64url"))});
   const subscription=await cloneSubscription(client,source.id,targetId);
   if(apply){
    commitAttempted=true;
    await finalizeClone(client,media,{apply:true,targetId});
    transaction=false;media=null;
-   console.log(JSON.stringify({mode,skipImages,targetId,counts,subscription,committed:true,owner:"kahraman.owner"},null,2));
+   console.log(JSON.stringify({mode,targetId,counts,subscription,committed:true,owner:"kahraman.owner"},null,2));
   }else{
    await client.query("ROLLBACK");transaction=false;
    const rollbackMedia=media;media=null;
    await rollbackMedia.cleanup();
-   console.log(JSON.stringify({mode,skipImages,counts,subscription,rolledBack:true},null,2));
+   console.log(JSON.stringify({mode,counts,subscription,rolledBack:true},null,2));
   }
  }finally{
   try{
