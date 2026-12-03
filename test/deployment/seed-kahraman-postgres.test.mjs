@@ -24,7 +24,11 @@ test("Kahraman clone preserves Jubran in disposable PostgreSQL, rolls back and r
   client=new pg.Client({connectionString:url.toString()});await client.connect();
   const source=(await client.query("SELECT * FROM restaurants WHERE slug='jubran'")).rows[0];
   const tables=["restaurants","branches","categories","products","floors","areas","restaurant_tables","product_images","media_assets","users","subscriptions","restaurant_call_settings","branch_call_settings","qr_credentials","subscription_terms","plans"];
-  const snapshot=async()=>Object.fromEntries(await Promise.all(tables.map(async t=>[t,(await client.query("SELECT to_jsonb(x) AS row FROM "+t+" x ORDER BY to_jsonb(x)::text")).rows])));
+  const snapshot=async()=>{
+   const result={};
+   for(const t of tables)result[t]=(await client.query("SELECT to_jsonb(x) AS row FROM "+t+" x ORDER BY to_jsonb(x)::text")).rows;
+   return result;
+  };
   const before=await snapshot();
   const {hashPassword}=require("../../dist/common/crypto/password.js");
   const ownerHash=await hashPassword(randomBytes(24).toString("base64url"));
@@ -35,7 +39,7 @@ test("Kahraman clone preserves Jubran in disposable PostgreSQL, rolls back and r
   }
   await client.query("BEGIN");
   const counts=await clone();
-  assert.equal(counts.products,80);assert.equal(counts.categories,12);assert.equal(counts.restaurant_tables,50);assert.equal(counts.qr_credentials,50);
+  assert.equal(counts.products,80);assert.equal(counts.categories,12);assert.equal(counts.restaurant_tables,50);assert.equal(counts.qr_credentials,50);assert.equal(counts.restaurant_call_settings,1);assert.equal(counts.branch_call_settings,1);
   await client.query("ROLLBACK");
   assert.deepEqual(await snapshot(),before);
   await client.query("BEGIN");await clone();await client.query("COMMIT");
