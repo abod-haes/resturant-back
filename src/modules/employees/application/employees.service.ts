@@ -12,16 +12,18 @@ import type {
   CreateEmployeeDto, EmployeeDto, ListEmployeesQueryDto, PatchEmployeeDto, ShiftDto,
 } from "../presentation/employees.dto";
 import { effectiveCallSettings } from "../../../common/calls/call-settings";
+import { assignmentNames, assignmentProvided, resolveEmployeeAssignment, type Assignment } from "./employee-assignment";
 
 function ownerRestaurant(principal: AuthPrincipal): string {
   if (!principal.restaurantId) throw new ForbiddenException("Restaurant owner scope required");
   return principal.restaurantId;
 }
-function toEmployee(row: Selectable<UsersTable>): EmployeeDto {
+function toEmployee(row: Selectable<UsersTable> & { floor_name: string | null; area_name: string | null }): EmployeeDto {
   if (!row.branch_id || !row.department) throw new Error("Employee is missing branch or department");
   return { id: row.id, username: row.username, name: row.display_name, branchId: row.branch_id,
     department: row.department, isActive: row.is_active, mustChangePassword: row.must_change_password,
-    createdAt: row.created_at.toISOString() };
+    assignmentScope: row.assignment_scope, floorId: row.floor_id, floorName: row.floor_name,
+    areaId: row.area_id, areaName: row.area_name, createdAt: row.created_at.toISOString() };
 }
 function toShift(row: Selectable<EmployeeShiftsTable>): ShiftDto {
   return { id: row.id, userId: row.user_id, branchId: row.branch_id, department: row.department,
@@ -54,7 +56,9 @@ export class EmployeesService {
         if (count.count >= entitlements.maxEmployees) {
           throw new ForbiddenException({ code: "PLAN_LIMIT_REACHED", message: "Employee plan limit reached" });
         }
+        const assignment = await resolveEmployeeAssignment(trx, restaurantId, input.branchId, input);
         const row = await trx.insertInto("users").values({
+          ...assignment,
           id: randomUUID(), username: input.username, display_name: input.name.trim(),
           password_hash: password, role: "EMPLOYEE", restaurant_id: restaurantId,
           branch_id: input.branchId, department: input.department, must_change_password: true,
@@ -63,9 +67,9 @@ export class EmployeesService {
         await trx.insertInto("audit_logs").values({
           actor_user_id: principal.id, restaurant_id: restaurantId, action: "employee.created",
           entity_type: "user", entity_id: row.id, request_id: requestId ?? null,
-          metadata: { branchId: row.branch_id, department: row.department },
+          metadata: { branchId: row.branch_id, department: row.department, ...assignment },
         }).execute();
-        return toEmployee(row);
+        return toEmployee({ ...row, ...await assignmentNames(trx, row) });
       });
     } catch (error) {
       if (isUsernameConflict(error)) throw new ConflictException({
@@ -84,6 +88,10 @@ export class EmployeesService {
       if (!branch) throw new NotFoundException("Branch not found");
     }
     let qb = this.database.db.selectFrom("users").selectAll()
+      .select([
+        sql<string | null>`(SELECT f.name FROM floors f WHERE f.id=users.floor_id AND f.branch_id=users.branch_id)`.as("floor_name"),
+        sql<string | null>`(SELECT a.name FROM areas a WHERE a.id=users.area_id AND a.branch_id=users.branch_id)`.as("area_name"),
+      ])
       .select(sql<string>`to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as("cursor_timestamp"))
       .where("restaurant_id", "=", restaurantId).where("role", "=", "EMPLOYEE")
       .where("archived_at", "is", null);
@@ -126,7 +134,9 @@ export class EmployeesService {
         await trx.updateTable("auth_sessions").set({ revoked_at: now })
           .where("user_id", "=", id).where("revoked_at", "is", null).execute();
       }
-      const patch: { display_name?: string; department?: "waiter" | "hookah"; is_active?: boolean } = {};
+      const assignment = assignmentProvided(input)
+        ? await resolveEmployeeAssignment(trx, restaurantId, employee.branch_id!, input) : undefined;
+      const patch: { display_name?: string; department?: "waiter" | "hookah"; is_active?: boolean } & Partial<Assignment> = { ...assignment };
       if (input.name !== undefined) patch.display_name = input.name.trim();
       if (input.department !== undefined) patch.department = input.department;
       if (input.isActive !== undefined) patch.is_active = input.isActive;
@@ -135,9 +145,12 @@ export class EmployeesService {
       await trx.insertInto("audit_logs").values({
         actor_user_id: principal.id, restaurant_id: restaurantId, action: "employee.updated",
         entity_type: "user", entity_id: id, request_id: requestId ?? null,
-        metadata: { fields: Object.keys(patch).sort() },
+        metadata: { fields: Object.keys(patch).sort(), ...(assignment ? {
+          previousAssignment: { assignment_scope: employee.assignment_scope, floor_id: employee.floor_id, area_id: employee.area_id },
+          assignment,
+        } : {}) },
       }).execute();
-      return toEmployee(updated);
+      return toEmployee({ ...updated, ...await assignmentNames(trx, updated) });
     });
   }
 

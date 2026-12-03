@@ -185,7 +185,14 @@ export class FacilitiesService {
           .where("id", "=", id).where("branch_id", "=", branchId)
           .where("archived_at", "is", null).forUpdate().executeTakeFirst();
         if (!existing) throw new NotFoundException("Area not found");
-        if (input.floorId) await this.activeFloor(trx, branchId, input.floorId);
+        if (input.floorId) {
+          await this.activeFloor(trx, branchId, input.floorId);
+          const assigned = await trx.selectFrom("users").select("id")
+            .where("area_id", "=", id).where("branch_id", "=", branchId)
+            .where("floor_id", "!=", input.floorId).limit(1).executeTakeFirst();
+          if (assigned) throw new ConflictException({ code: "AREA_EMPLOYEE_ASSIGNED",
+            message: "Remove employee area assignments before moving the area" });
+        }
         const patch: { floor_id?: string; name?: string; sort_order?: number; is_active?: boolean } = {};
         if (input.floorId !== undefined) patch.floor_id = input.floorId;
         if (input.name !== undefined) patch.name = input.name.trim();
