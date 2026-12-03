@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Explicit isolated clone rehearsal. Production apply intentionally disabled.
+// Explicit clone; never run automatically.
 import "dotenv/config";
 import pg from "pg";
 export async function inspect(client) {
@@ -28,24 +28,28 @@ import {cloneSubscription} from "./seed-kahraman-subscription.mjs";
 const require=createRequire(import.meta.url);
 async function main(){
  const mode=process.argv.slice(2).join(" ");
- if(!["--inspect","--dry-run"].includes(mode))throw new Error("Supported modes: --inspect, --dry-run. Production apply disabled.");
+ if(!["--inspect","--dry-run","--apply"].includes(mode))throw new Error("Supported modes: --inspect, --dry-run, --apply.");
  const env=process.env;
  if(!env.DATABASE_URL)throw new Error("DATABASE_URL is required");
- const dry=mode==="--dry-run";
+ const dry=mode==="--dry-run",apply=mode==="--apply";
+ if(apply){
+  if(env.SEED_KAHRAMAN_CONFIRM!=="CLONE_JUBRAN_TO_KAHRAMAN"||env.SEED_KAHRAMAN_BACKUP_CONFIRMED!=="yes")throw new Error("Apply requires explicit clone and backup confirmation");
+  if(!env.SEED_KAHRAMAN_OWNER_PASSWORD||env.SEED_KAHRAMAN_OWNER_PASSWORD.length<12||env.SEED_KAHRAMAN_OWNER_PASSWORD.length>128)throw new Error("Independent owner password of 12–128 characters required");
+ }
  if(dry){
   const db=new URL(env.DATABASE_URL);
   if(env.APP_ENV!=="staging"||env.SEED_KAHRAMAN_CONFIRM!=="ISOLATED_DATABASE_AND_STORAGE"||!db.pathname.endsWith("_test")||!env.MEDIA_S3_BUCKET?.endsWith("-test"))throw new Error("Dry run requires isolated staging DB ending _test and bucket ending -test");
  }
  const client=new pg.Client({connectionString:env.DATABASE_URL,connectionTimeoutMillis:5000});
- let storage,media,transaction=false;
+ let storage,media,transaction=false,commitAttempted=false,targetId;
  try{
   await client.connect();
-  await client.query(dry?"BEGIN ISOLATION LEVEL REPEATABLE READ":"BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+  await client.query((dry||apply)?"BEGIN ISOLATION LEVEL REPEATABLE READ":"BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
   transaction=true;
   await client.query("SET LOCAL statement_timeout='30s'");
   await client.query("SET LOCAL lock_timeout='5s'");
   const report=await inspect(client);
-  if(!dry){console.log(JSON.stringify(report,null,2));return;}
+  if(!dry&&!apply){console.log(JSON.stringify(report,null,2));return;}
   if(report.unmanagedProductImages)throw new Error("Unmanaged product images require explicit independent import");
   await client.query("SELECT pg_advisory_xact_lock(168456,20261203)");
   const {rows:[source]}=await client.query("SELECT * FROM restaurants WHERE slug=$1 FOR UPDATE",["jubran"]);
@@ -56,16 +60,25 @@ async function main(){
   const s=config.mediaStorage;
   storage=new S3Client({region:s.region,...(s.endpoint?{endpoint:s.endpoint}:{}),forcePathStyle:s.forcePathStyle,credentials:{accessKeyId:s.accessKeyId,secretAccessKey:s.secretAccessKey},maxAttempts:2});
   media=createMediaClone({sourceId:source.id,storage,bucket:s.bucket,publicOrigin:s.publicOrigin});
-  const targetId=randomUUID();
-  const counts=await cloneStructure(client,{source,targetId,media,qrKey:Buffer.from(config.qrEncryptionKey,"hex"),ownerHash:await hashPassword(randomBytes(24).toString("base64url"))});
+  targetId=randomUUID();
+  const counts=await cloneStructure(client,{source,targetId,media,qrKey:Buffer.from(config.qrEncryptionKey,"hex"),ownerHash:await hashPassword(apply?env.SEED_KAHRAMAN_OWNER_PASSWORD:randomBytes(24).toString("base64url"))});
   const subscription=await cloneSubscription(client,source.id,targetId);
-  await client.query("ROLLBACK");transaction=false;
-  await media.cleanup();media=null;
-  console.log(JSON.stringify({mode,counts,subscription,rolledBack:true},null,2));
+  if(apply){
+   commitAttempted=true;
+   try{await client.query("COMMIT");}catch{throw new Error("COMMIT outcome uncertain; do not rerun or delete images; reconcile target "+targetId);}
+   transaction=false;media=null;
+   console.log(JSON.stringify({mode,targetId,counts,subscription,committed:true,owner:"kahraman.owner"},null,2));
+  }else{
+   await client.query("ROLLBACK");transaction=false;
+   await media.cleanup();media=null;
+   console.log(JSON.stringify({mode,counts,subscription,rolledBack:true},null,2));
+  }
  }finally{
   try{
-   if(transaction){await client.query("ROLLBACK");transaction=false;}
-   if(media)await media.cleanup();
+   if(!commitAttempted){
+    if(transaction){await client.query("ROLLBACK");transaction=false;}
+    if(media)await media.cleanup();
+   }
   }finally{storage?.destroy();await client.end().catch(()=>{});}
  }
 }
