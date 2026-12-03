@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Inject, Inj
 import { sql } from "kysely";
 import { DatabaseService } from "../../../database/database.service";
 import type { AuthPrincipal } from "../../../common/auth/principal";
+import type { NotificationPreference } from "../../../database/database.types";
 import { RUNTIME_CONFIG, type RuntimeConfig } from "../../../common/config/runtime-config";
 import { requireOperationalEntitlements } from "../../../common/subscription/operational-entitlement";
 import { validateWebSubscription, sealWebSubscription, webEndpointHash, type WebSubscription } from "../../../common/push/web-push-subscription";
@@ -9,7 +10,7 @@ import { validateWebSubscription, sealWebSubscription, webEndpointHash, type Web
 @Injectable()
 export class WebDeviceRegistryService {
  constructor(private readonly database: DatabaseService, @Inject(RUNTIME_CONFIG) private readonly config: RuntimeConfig) {}
- async register(principal: AuthPrincipal, subscription: WebSubscription) {
+ async register(principal: AuthPrincipal, subscription: WebSubscription, preference?: NotificationPreference) {
   if (principal.role !== "EMPLOYEE" || !principal.restaurantId || !principal.branchId || !principal.department || principal.mustChangePassword) throw new ForbiddenException();
   const key = this.config.pushTokenEncryptionKey;
   if (!key || !this.config.webPush) throw new ServiceUnavailableException("Web push not configured");
@@ -39,9 +40,9 @@ export class WebDeviceRegistryService {
     if (current && current.user_id !== principal.id) throw new ConflictException({code:"DEVICE_ALREADY_REGISTERED",message:"Subscription belongs to another employee"});
     const count = await trx.selectFrom("employee_push_devices").select(sql<number>`count(*)::int`.as("count")).where("user_id","=",principal.id).where("channel","=","web_push").where("is_active","=",true).executeTakeFirstOrThrow();
     if ((!current || !current.is_active) && count.count >= 5) throw new ConflictException({code:"WEB_DEVICE_LIMIT_REACHED",message:"Web device limit reached"});
-    const values = {session_id:principal.sessionId,token_box:box,expires_at:subscription.expirationTime === null ? null : new Date(subscription.expirationTime),is_active:true,last_seen_at:now};
-    const row = current ? await trx.updateTable("employee_push_devices").set(values).where("id","=",current.id).returning("id").executeTakeFirstOrThrow() : await trx.insertInto("employee_push_devices").values({...values,user_id:principal.id,channel:"web_push",platform:"web",token_hash:hash}).returning("id").executeTakeFirstOrThrow();
-    return {id:row.id,isActive:true};
+    const values = {session_id:principal.sessionId,token_box:box,expires_at:subscription.expirationTime === null ? null : new Date(subscription.expirationTime),is_active:true,last_seen_at:now,...(preference !== undefined ? {notification_preference:preference} : {})};
+    const row = current ? await trx.updateTable("employee_push_devices").set(values).where("id","=",current.id).returning(["id","notification_preference"]).executeTakeFirstOrThrow() : await trx.insertInto("employee_push_devices").values({...values,user_id:principal.id,channel:"web_push",platform:"web",token_hash:hash}).returning(["id","notification_preference"]).executeTakeFirstOrThrow();
+    return {id:row.id,isActive:true,notificationPreference:row.notification_preference};
    });
   } catch(error:unknown) {
    if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") throw new ConflictException("Subscription already registered");

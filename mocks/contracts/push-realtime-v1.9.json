@@ -6,7 +6,8 @@
       "platform": "android",
       "isActive": true,
       "lastSeenAt": "2026-11-19T20:00:00.000Z",
-      "createdAt": "2026-11-19T20:00:00.000Z"
+      "createdAt": "2026-11-19T20:00:00.000Z",
+      "notificationPreference": "sound"
     }
   },
   "devices": {
@@ -16,7 +17,8 @@
         "platform": "android",
         "isActive": true,
         "lastSeenAt": "2026-11-19T20:00:00.000Z",
-        "createdAt": "2026-11-19T20:00:00.000Z"
+        "createdAt": "2026-11-19T20:00:00.000Z",
+        "notificationPreference": "sound"
       }
     ]
   },
@@ -54,5 +56,11 @@
       "message": "At most five active devices per employee"
     },
     "requestId": "example-request-id"
+  },
+  "devicePreference": {
+    "data": {
+      "id": "dda122e2-ff18-46a4-91b7-7e02a5d3df26",
+      "notificationPreference": "vibration"
+    }
   }
 }
