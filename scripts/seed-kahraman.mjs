@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Read-only preflight for cloning Jubran. No production mutation is implemented here.
+// Explicit isolated clone rehearsal. Production apply intentionally disabled.
 import "dotenv/config";
 import pg from "pg";
 export async function inspect(client) {
@@ -19,18 +19,54 @@ export async function inspect(client) {
   const {rows:[ready]}=await client.query("SELECT count(*)::int AS total FROM media_assets WHERE restaurant_id=$1 AND kind='image' AND status='ready'",[source.id]);
   return {source:source.slug,branchMode:source.branch_mode,counts,readyImages:ready.total,unmanagedProductImages:images.unmanaged};
 }
+import {randomUUID,randomBytes} from "node:crypto";
+import {createRequire} from "node:module";
+import {S3Client} from "@aws-sdk/client-s3";
+import {cloneStructure} from "./seed-kahraman-core.mjs";
+import {createMediaClone} from "./seed-kahraman-media.mjs";
+import {cloneSubscription} from "./seed-kahraman-subscription.mjs";
+const require=createRequire(import.meta.url);
 async function main(){
-  if(process.argv.slice(2).join(" ")!=="--inspect") throw new Error("Only --inspect is currently supported; writes are disabled");
-  if(!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required");
-  const client=new pg.Client({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:5000});
+ const mode=process.argv.slice(2).join(" ");
+ if(!["--inspect","--dry-run"].includes(mode))throw new Error("Supported modes: --inspect, --dry-run. Production apply disabled.");
+ const env=process.env;
+ if(!env.DATABASE_URL)throw new Error("DATABASE_URL is required");
+ const dry=mode==="--dry-run";
+ if(dry){
+  const db=new URL(env.DATABASE_URL);
+  if(env.APP_ENV!=="staging"||env.SEED_KAHRAMAN_CONFIRM!=="ISOLATED_DATABASE_AND_STORAGE"||!db.pathname.endsWith("_test")||!env.MEDIA_S3_BUCKET?.endsWith("-test"))throw new Error("Dry run requires isolated staging DB ending _test and bucket ending -test");
+ }
+ const client=new pg.Client({connectionString:env.DATABASE_URL,connectionTimeoutMillis:5000});
+ let storage,media,transaction=false;
+ try{
+  await client.connect();
+  await client.query(dry?"BEGIN ISOLATION LEVEL REPEATABLE READ":"BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+  transaction=true;
+  await client.query("SET LOCAL statement_timeout='30s'");
+  await client.query("SET LOCAL lock_timeout='5s'");
+  const report=await inspect(client);
+  if(!dry){console.log(JSON.stringify(report,null,2));return;}
+  if(report.unmanagedProductImages)throw new Error("Unmanaged product images require explicit independent import");
+  await client.query("SELECT pg_advisory_xact_lock(168456,20261203)");
+  const {rows:[source]}=await client.query("SELECT * FROM restaurants WHERE slug=$1 FOR UPDATE",["jubran"]);
+  const {parseRuntimeConfig}=require("../dist/common/config/runtime-config.js");
+  const {hashPassword}=require("../dist/common/crypto/password.js");
+  const config=parseRuntimeConfig(env);
+  if(!config.mediaStorage||!config.qrEncryptionKey)throw new Error("Media storage and QR configuration required");
+  const s=config.mediaStorage;
+  storage=new S3Client({region:s.region,...(s.endpoint?{endpoint:s.endpoint}:{}),forcePathStyle:s.forcePathStyle,credentials:{accessKeyId:s.accessKeyId,secretAccessKey:s.secretAccessKey},maxAttempts:2});
+  media=createMediaClone({sourceId:source.id,storage,bucket:s.bucket,publicOrigin:s.publicOrigin});
+  const targetId=randomUUID();
+  const counts=await cloneStructure(client,{source,targetId,media,qrKey:Buffer.from(config.qrEncryptionKey,"hex"),ownerHash:await hashPassword(randomBytes(24).toString("base64url"))});
+  const subscription=await cloneSubscription(client,source.id,targetId);
+  await client.query("ROLLBACK");transaction=false;
+  await media.cleanup();media=null;
+  console.log(JSON.stringify({mode,counts,subscription,rolledBack:true},null,2));
+ }finally{
   try{
-    await client.connect();
-    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-    await client.query("SET LOCAL statement_timeout='15s'");
-    console.log(JSON.stringify(await inspect(client),null,2));
-  }finally{
-    await client.query("ROLLBACK").catch(()=>{});
-    await client.end().catch(()=>{});
-  }
+   if(transaction){await client.query("ROLLBACK");transaction=false;}
+   if(media)await media.cleanup();
+  }finally{storage?.destroy();await client.end().catch(()=>{});}
+ }
 }
 main().catch(error=>{console.error(error.message);process.exitCode=1;});
