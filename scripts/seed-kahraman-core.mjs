@@ -72,7 +72,7 @@ export async function cloneStructure(client,{source,targetId,media,qrKey,ownerHa
   await add("restaurant_tables",{id,restaurant_id:targetId,branch_id,area_id:mapped(areas,row.area_id),qr_version:1,...pick(row,columns.restaurant_tables)});
   if(row.qr_enabled)await add("qr_credentials",{table_id:id,branch_id,version:1,...qr(qrKey)});
  }
- for(const row of await read("restaurant_call_settings"))await add("restaurant_call_settings",{restaurant_id:targetId,...pick(row,columns.restaurant_call_settings)});
+ for(const row of (await client.query("SELECT * FROM restaurant_call_settings WHERE restaurant_id=$1",[source.id])).rows)await add("restaurant_call_settings",{restaurant_id:targetId,...pick(row,columns.restaurant_call_settings)});
  for(const [oldId,newId] of branches){
   const {rows}=await client.query("SELECT * FROM branch_call_settings WHERE branch_id=$1",[oldId]);
   for(const row of rows)await add("branch_call_settings",{branch_id:newId,...pick(row,columns.branch_call_settings)});
