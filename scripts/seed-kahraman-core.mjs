@@ -23,7 +23,7 @@ function qr(key){
  const bytes=Buffer.concat([cipher.update(token,"utf8"),cipher.final()]);
  return {token_hash:createHash("sha256").update(token).digest("hex"),token_box:[nonce,cipher.getAuthTag(),bytes].map(b=>b.toString("base64url")).join(".")};
 }
-export async function cloneStructure(client,{source,targetId,media,qrKey,ownerHash,skipImages=false}){
+export async function cloneStructure(client,{source,targetId,media,qrKey,ownerHash}){
  if(source.slug!=="jubran"||source.id===targetId||!Buffer.isBuffer(qrKey)||qrKey.length!==32||typeof ownerHash!=="string"||ownerHash.length<40)throw new Error("Invalid clone inputs");
  const exists=await client.query("SELECT id FROM restaurants WHERE slug=$1 OR subdomain=$1",["kahraman"]);
  if(exists.rowCount)throw new Error("Kahraman already exists");
@@ -32,7 +32,7 @@ export async function cloneStructure(client,{source,targetId,media,qrKey,ownerHa
  const read=async(table,filter="")=>(await client.query("SELECT * FROM "+table+" WHERE restaurant_id=$1 "+filter+" ORDER BY id",[source.id])).rows;
  const add=async(table,row)=>{await insert(client,table,row);counts[table]=(counts[table]||0)+1;};
  const image=(id,url)=>{
-  if(skipImages||(!id&&!url))return null;
+  if(!id&&!url)return null;
   const asset=media.get(id||url);
   if(!asset||asset.id===id||asset.url===url)throw new Error("Independent image copy missing");
   return asset;
@@ -44,7 +44,7 @@ export async function cloneStructure(client,{source,targetId,media,qrKey,ownerHa
  }
  if(!branches.size)throw new Error("Source has no branches");
  // Media callback must insert only destination assets, after branches exist.
- if(!skipImages)await media.prepare(client,branches,targetId);
+ await media.prepare(client,branches,targetId);
  for(const row of await read("categories","AND archived_at IS NULL")){
   const id=randomUUID();cats.set(row.id,id);
   const asset=image(row.image_media_id,row.image_url);
@@ -54,7 +54,7 @@ export async function cloneStructure(client,{source,targetId,media,qrKey,ownerHa
   const id=randomUUID();products.set(row.id,id);
   await add("products",{id,restaurant_id:targetId,branch_id:mapped(branches,row.branch_id),category_id:mapped(cats,row.category_id),...pick(row,columns.products)});
  }
- for(const row of (skipImages?[]:await read("product_images"))){
+ for(const row of await read("product_images")){
   if(!products.has(row.product_id))continue;
   const asset=image(row.media_asset_id,row.url);
   await add("product_images",{id:randomUUID(),restaurant_id:targetId,branch_id:mapped(branches,row.branch_id),product_id:mapped(products,row.product_id),media_asset_id:asset.id,url:asset.url,...pick(row,columns.product_images)});
