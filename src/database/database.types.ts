@@ -2,6 +2,8 @@ import type { ColumnType, Generated } from "kysely";
 
 export type PlatformRole = "PRIMARY_ADMIN" | "PLATFORM_ADMIN" | "RESTAURANT_OWNER" | "EMPLOYEE";
 export type Department = "waiter" | "hookah";
+export type EmployeeAssignmentScope = "branch" | "floor" | "area";
+export type NotificationPreference = "sound" | "vibration" | "sound_and_vibration" | "disabled";
 export type RestaurantBranchMode = "single" | "multi";
 export type SubscriptionPeriod = "monthly" | "yearly";
 export type SubscriptionStatus = "pending" | "active" | "expired" | "cancelled";
@@ -140,6 +142,9 @@ export interface UsersTable extends Timestamped {
   restaurant_id: string | null;
   branch_id: string | null;
   department: Department | null;
+  assignment_scope: Generated<EmployeeAssignmentScope>;
+  floor_id: Generated<string | null>;
+  area_id: Generated<string | null>;
   must_change_password: Generated<boolean>;
   is_active: Generated<boolean>;
   archived_at: Generated<Date | null>;
@@ -244,6 +249,7 @@ export type PushDeliveryStatus = "pending" | "accepted" | "failed";
 export type PushReceiptStatus = "waiting" | "ok" | "error" | "expired" | "not_required";
 
 export interface EmployeePushDevicesTable {
+  notification_preference: Generated<NotificationPreference>;
   id: Generated<string>;
   user_id: string;
   platform: "android" | "ios" | "web";
