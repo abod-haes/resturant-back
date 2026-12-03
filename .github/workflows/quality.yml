@@ -66,6 +66,7 @@ jobs:
       - run: node --test test/deployment/seed-kahraman-core.test.mjs
       - run: node --test test/deployment/seed-kahraman-postgres.test.mjs
       - run: node --test test/deployment/seed-kahraman-media.test.mjs
+      - run: node --test test/deployment/seed-kahraman-cli.test.mjs
 
       - run: npm audit --omit=dev
       - run: npm audit
