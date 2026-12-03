@@ -35,6 +35,20 @@ describe("Expo provider protocol, no outbound network", () => {
     expect(receipts["expo-ticket-one"]).toEqual({ status: "ok" });
   });
 
+  it("uses the selected preference and never sends disabled push", async () => {
+    const fetchSpy = jest.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({data:{status:"ok",id:"ticket"}}),{status:200}));
+    const client = new ExpoPushGateway(config);
+    const token = "ExpoPushToken[abcdefghijklmnopqrst1234567890]";
+    await client.send(token,{...example,notificationPreference:"vibration"});
+    await client.send(token,{...example,notificationPreference:"sound_and_vibration"});
+    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).toMatchObject({sound:null,channelId:"waiter_calls_vibration"});
+    expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body))).toMatchObject({sound:"default",channelId:"waiter_calls_sound_and_vibration"});
+    expect(await client.send(token,{...example,notificationPreference:"disabled"}))
+      .toMatchObject({ok:false,errorCode:"PUSH_DISABLED_BY_EMPLOYEE",retryable:false});
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
   it("retries 429 and transient provider tickets but never permanent unregistered devices", async () => {
     jest.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response("{}", { status: 429 }))

@@ -16,6 +16,14 @@ describe("Web Push gateway without outbound network",()=>{
   expect(await new WebPushGateway(config).send(subscription,message,300)).toEqual({ok:true});
   expect(send).toHaveBeenCalledWith(subscription,expect.any(String),expect.objectContaining({TTL:120,timeout:5000}));
  });
+ it("passes preference to the service worker and suppresses disabled push",async()=>{
+  send.mockResolvedValue({statusCode:201,body:"",headers:{}});
+  const gateway=new WebPushGateway(config);
+  await gateway.send(subscription,{...message,notificationPreference:"vibration"},30);
+  expect(JSON.parse(String(send.mock.calls[0][1]))).toMatchObject({notificationPreference:"vibration"});
+  expect(await gateway.send(subscription,{...message,notificationPreference:"disabled"},30)).toMatchObject({ok:false,errorCode:"PUSH_DISABLED_BY_EMPLOYEE"});
+  expect(send).toHaveBeenCalledTimes(1);
+ });
  it.each([404,410])("deactivates expired subscription %s",async status=>{
   send.mockRejectedValue({statusCode:status});
   expect(await new WebPushGateway(config).send(subscription,message,30)).toEqual({ok:false,errorCode:"WEB_PUSH_HTTP_"+status,retryable:false,deactivate:true});

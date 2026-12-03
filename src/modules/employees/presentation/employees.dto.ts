@@ -1,16 +1,26 @@
 import { Type } from "class-transformer";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from "class-validator";
-import type { Department } from "../../../database/database.types";
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from "class-validator";
+import type { Department, EmployeeAssignmentScope } from "../../../database/database.types";
 
-export class CreateEmployeeDto {
+export class EmployeeAssignmentInputDto {
+  @ApiPropertyOptional({ enum: ["branch", "floor", "area"] })
+  @ValidateIf((_object, value) => value !== undefined) @IsIn(["branch", "floor", "area"])
+  assignmentScope?: EmployeeAssignmentScope;
+  @ApiPropertyOptional({ type: String, format: "uuid", nullable: true })
+  @IsOptional() @IsUUID("4") floorId?: string | null;
+  @ApiPropertyOptional({ type: String, format: "uuid", nullable: true })
+  @IsOptional() @IsUUID("4") areaId?: string | null;
+}
+
+export class CreateEmployeeDto extends EmployeeAssignmentInputDto {
   @ApiProperty({ format: "uuid" }) @IsUUID("4") branchId!: string;
   @ApiProperty({ enum: ["waiter", "hookah"] }) @IsIn(["waiter", "hookah"]) department!: Department;
   @ApiProperty() @Matches(/^[A-Za-z0-9._-]{3,64}$/) username!: string;
   @ApiProperty() @IsString() @Matches(/\S/u) @MaxLength(200) name!: string;
   @ApiProperty({ writeOnly: true, minLength: 12 }) @IsString() @MinLength(12) @MaxLength(128) initialPassword!: string;
 }
-export class PatchEmployeeDto {
+export class PatchEmployeeDto extends EmployeeAssignmentInputDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @Matches(/\S/u) @MaxLength(200) name?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isActive?: boolean;
   @ApiPropertyOptional({ enum: ["waiter", "hookah"] }) @IsOptional() @IsIn(["waiter", "hookah"]) department?: Department;
@@ -30,6 +40,11 @@ export class EmployeeDto {
   @ApiProperty() name!: string;
   @ApiProperty() branchId!: string;
   @ApiProperty({ enum: ["waiter", "hookah"] }) department!: Department;
+  @ApiProperty({ enum: ["branch", "floor", "area"] }) assignmentScope!: EmployeeAssignmentScope;
+  @ApiProperty({ type: String, format: "uuid", nullable: true }) floorId!: string | null;
+  @ApiProperty({ type: String, nullable: true }) floorName!: string | null;
+  @ApiProperty({ type: String, format: "uuid", nullable: true }) areaId!: string | null;
+  @ApiProperty({ type: String, nullable: true }) areaName!: string | null;
   @ApiProperty() isActive!: boolean;
   @ApiProperty() mustChangePassword!: boolean;
   @ApiProperty() createdAt!: string;

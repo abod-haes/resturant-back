@@ -6,6 +6,8 @@ import { WebPushGateway } from "../infrastructure/web-push.gateway";
 import { openWebSubscription } from "../../../common/push/web-push-subscription";
 import { openPushToken } from "../../../common/push/push-token";
 import { requireOperationalEntitlements } from "../../../common/subscription/operational-entitlement";
+import { eligibleCallRecipients } from "../../../common/calls/eligible-recipients";
+import { effectiveCallSettings } from "../../../common/calls/call-settings";
 import { PUSH_GATEWAY, type PushGateway, type PushCallMessage, type PushTicket } from "../infrastructure/expo-push.gateway";
 
 const MAX_PUSH_AGE_MS = 2 * 60 * 1000;
@@ -36,34 +38,19 @@ export class PushDispatcherService {
       const rows = await trx.selectFrom("call_outbox")
         .innerJoin("service_calls", "service_calls.id", "call_outbox.call_id")
         .select(["call_outbox.id", "call_outbox.recipient_user_id", "service_calls.branch_id",
-          "service_calls.restaurant_id", "service_calls.created_at", "service_calls.type"])
+          "service_calls.restaurant_id", "service_calls.created_at", "service_calls.type", "service_calls.table_id"])
         .where("call_outbox.state", "=", "pending")
         .where("call_outbox.next_attempt_at", "<=", now)
         .orderBy("call_outbox.created_at", "asc")
         .limit(BATCH_LIMIT).forUpdate("call_outbox").skipLocked().execute();
       for (const row of rows) {
         const expired = now.getTime() - row.created_at.getTime() >= MAX_PUSH_AGE_MS;
-        const staff = await trx.selectFrom("users")
-          .innerJoin("branches", "branches.id", "users.branch_id")
-          .select(["users.id","users.department"])
-          .where("users.id", "=", row.recipient_user_id)
-          .where("users.role", "=", "EMPLOYEE")
-          .where("users.must_change_password","=",false)
-          .where("users.department", "is not", null)
-          .where("users.restaurant_id", "=", row.restaurant_id)
-          .where("users.is_active", "=", true).where("users.archived_at", "is", null)
-          .where("branches.is_active", "=", true)
-          .where("branches.id", "=", row.branch_id)
-          .where("branches.restaurant_id", "=", row.restaurant_id)
-          .executeTakeFirst();
-        const shift = staff?.department && await trx.selectFrom("employee_shifts").select("id")
-          .where("user_id", "=", row.recipient_user_id)
-          .where("branch_id", "=", row.branch_id)
-          .where("restaurant_id","=",row.restaurant_id)
-          .where("department","=",staff.department)
-          .where("ended_at", "is", null).where("auto_end_at", ">", now)
-          .executeTakeFirst();
-        if (expired || !staff || !shift) {
+        const settings = await effectiveCallSettings(trx, row.restaurant_id, row.branch_id);
+        const recipients = expired ? [] : await eligibleCallRecipients(trx, {
+          restaurantId: row.restaurant_id, branchId: row.branch_id, tableId: row.table_id,
+          type: row.type, routingMode: settings.routingMode,
+        }, now, row.recipient_user_id);
+        if (!recipients.length) {
           await trx.updateTable("call_outbox").set({ state: "failed" }).where("id", "=", row.id).execute();
           continue;
         }
@@ -78,7 +65,7 @@ export class PushDispatcherService {
         }
         const expoDevices = await trx.selectFrom("employee_push_devices").select(["id","channel"])
           .where("user_id", "=", row.recipient_user_id).where("channel","=","expo")
-          .where("is_active", "=", true).orderBy("last_seen_at","desc").limit(5).execute();
+          .where("is_active", "=", true).where("notification_preference", "!=", "disabled").orderBy("last_seen_at","desc").limit(5).execute();
         const webDevices = this.config.webPush ? await trx.selectFrom("employee_push_devices")
           .innerJoin("auth_sessions","auth_sessions.id","employee_push_devices.session_id")
           .select(["employee_push_devices.id","employee_push_devices.channel"])
@@ -86,6 +73,7 @@ export class PushDispatcherService {
           .whereRef("auth_sessions.user_id","=","employee_push_devices.user_id")
           .where("employee_push_devices.channel","=","web_push")
           .where("employee_push_devices.is_active","=",true)
+          .where("employee_push_devices.notification_preference","!=","disabled")
           .where("auth_sessions.revoked_at","is",null).where("auth_sessions.expires_at",">",now)
           .where(eb=>eb.or([eb("employee_push_devices.expires_at","is",null),eb("employee_push_devices.expires_at",">",now)]))
           .orderBy("employee_push_devices.last_seen_at","desc").limit(5).execute() : [];
@@ -137,6 +125,7 @@ export class PushDispatcherService {
         "service_calls.id as call_id", "service_calls.branch_id", "service_calls.restaurant_id",
         "service_calls.table_id", "service_calls.type", "service_calls.created_at",
         "restaurant_tables.label", "employee_push_devices.token_box", "employee_push_devices.is_active as device_active",
+        "employee_push_devices.notification_preference",
         "users.is_active as employee_active", "users.archived_at as employee_archived",
         "branches.is_active as branch_active",
         "employee_push_devices.channel as device_channel", "employee_push_devices.user_id as device_user_id",
@@ -144,16 +133,19 @@ export class PushDispatcherService {
         "users.role", "users.department", "users.must_change_password", "branches.restaurant_id as branch_restaurant_id", "users.branch_id as employee_branch_id", "users.restaurant_id as employee_restaurant_id",
       ]).where("push_deliveries.id", "=", claim.id).executeTakeFirstOrThrow();
     const now = new Date();
-    const stillOnShift = record.department && await this.database.db.selectFrom("employee_shifts")
-      .select("id").where("user_id", "=", record.recipient_user_id)
-      .where("branch_id", "=", record.branch_id).where("restaurant_id","=",record.restaurant_id).where("department","=",record.department).where("ended_at", "is", null)
-      .where("auto_end_at", ">", now).executeTakeFirst();
+    const settings = await effectiveCallSettings(this.database.db, record.restaurant_id, record.branch_id);
+    const eligible = await eligibleCallRecipients(this.database.db, {
+      restaurantId: record.restaurant_id, branchId: record.branch_id, tableId: record.table_id,
+      type: record.type, routingMode: settings.routingMode,
+    }, now, record.recipient_user_id);
     let ticket: PushTicket;
     let deactivateWeb = false;
     const webSession = claim.channel === "web_push" && record.session_id ? await this.database.db.selectFrom("auth_sessions").select("id").where("id","=",record.session_id).where("user_id","=",record.recipient_user_id).where("revoked_at","is",null).where("expires_at",">",now).executeTakeFirst() : null;
     if (record.device_channel !== claim.channel || record.device_user_id !== record.recipient_user_id || record.role !== "EMPLOYEE" || record.must_change_password || record.branch_restaurant_id !== record.restaurant_id || !record.department || record.employee_branch_id !== record.branch_id || record.employee_restaurant_id !== record.restaurant_id || (claim.channel === "web_push" && (!webSession || !this.config.webPush || (record.device_expires_at && record.device_expires_at <= now))) || !record.device_active || !record.employee_active || !record.branch_active || record.employee_archived ||
-      !stillOnShift || now.getTime() - record.created_at.getTime() >= MAX_PUSH_AGE_MS) {
+      !eligible.length || now.getTime() - record.created_at.getTime() >= MAX_PUSH_AGE_MS) {
       ticket = { ok: false, retryable: false, errorCode: "RECIPIENT_NOT_ELIGIBLE" };
+    } else if (record.notification_preference === "disabled") {
+      ticket = { ok: false, retryable: false, errorCode: "PUSH_DISABLED_BY_EMPLOYEE" };
     } else {
       try {
         await requireOperationalEntitlements(this.database.db, record.restaurant_id,
@@ -161,7 +153,7 @@ export class PushDispatcherService {
         if (!this.config.pushTokenEncryptionKey) throw new Error("Missing push token key");
         const message: PushCallMessage = {
           callId: record.call_id, branchId: record.branch_id, tableId: record.table_id,
-          tableLabel: record.label, type: record.type,
+          tableLabel: record.label, type: record.type, notificationPreference: record.notification_preference,
         };
         if (claim.channel === "web_push") {
           const subscription = openWebSubscription(record.token_box,this.config.pushTokenEncryptionKey);

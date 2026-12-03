@@ -6,6 +6,7 @@ import { appendRealtimeEvents } from "../../../common/realtime/realtime-outbox";
 import { DatabaseService } from "../../../database/database.service";
 import type { AuthPrincipal } from "../../../common/auth/principal";
 import { callIsAvailable } from "../../../common/calls/call-settings";
+import { eligibleCallRecipients } from "../../../common/calls/eligible-recipients";
 import { CALL_COOLDOWN_MS, requireLiveVisit, VISIT_IDLE_MS, visitHash } from "../../../common/calls/visit-policy";
 import { decodeKeysetCursor, encodeKeysetCursor } from "../../../common/pagination/keyset";
 import { requireOperationalEntitlements } from "../../../common/subscription/operational-entitlement";
@@ -20,9 +21,10 @@ function toCall(row: CallRow): CallDataDto {
     createdAt: row.created_at.toISOString(), firstCallNeedsConfirmation: false,
   };
 }
-function toHistory(row: CallRow & { table_label?: string | null; branch_name?: string | null }): CallHistoryDto {
+function toHistory(row: CallRow & { table_label?: string | null; branch_name?: string | null; floor_name?: string | null; area_name?: string | null }): CallHistoryDto {
   return { id: row.id, branchId: row.branch_id, tableId: row.table_id,
-    tableLabel: row.table_label ?? null, branchName: row.branch_name ?? null, type: row.type,
+    tableLabel: row.table_label ?? null, branchName: row.branch_name ?? null,
+    floorName: row.floor_name ?? null, areaName: row.area_name ?? null, type: row.type,
     deliveryState: row.delivery_state, recipientsCount: row.recipients_count,
     ownerAlerted: row.owner_alerted, createdAt: row.created_at.toISOString() };
 }
@@ -77,24 +79,10 @@ export class CallsService {
           code: "COOLDOWN_ACTIVE", message: "Please retry after cooldown", details: { retryAfterSeconds },
         }, 429);
       }
-      const candidates = await trx.selectFrom("employee_shifts")
-        .innerJoin("users", "users.id", "employee_shifts.user_id")
-        .innerJoin("branches", "branches.id", "employee_shifts.branch_id")
-        .select("users.id as user_id").distinct()
-        .where("employee_shifts.branch_id", "=", session.branch_id)
-        .where("employee_shifts.restaurant_id", "=", session.restaurant_id)
-        .where("employee_shifts.ended_at", "is", null)
-        .where("employee_shifts.auto_end_at", ">", now)
-        .where("users.is_active", "=", true).where("users.archived_at", "is", null)
-        .where("users.role", "=", "EMPLOYEE").where("users.must_change_password", "=", false)
-        .whereRef("users.restaurant_id", "=", "employee_shifts.restaurant_id")
-        .whereRef("users.branch_id", "=", "employee_shifts.branch_id")
-        .whereRef("users.department", "=", "employee_shifts.department")
-        .where("branches.is_active", "=", true)
-        .where("branches.restaurant_id", "=", session.restaurant_id)
-        .$if(settings.routingMode === "department_on_shift", qb =>
-          qb.where("employee_shifts.department", "=", input.type))
-        .execute();
+      const candidates = await eligibleCallRecipients(trx, {
+        restaurantId: session.restaurant_id, branchId: session.branch_id, tableId: session.table_id,
+        type: input.type, routingMode: settings.routingMode,
+      }, now);
       const count = candidates.length;
       const state = count > 0 ? "queued" as const : "no_staff" as const;
       const call = await trx.insertInto("service_calls").values({
@@ -207,12 +195,16 @@ export class CallsService {
       .innerJoin("call_outbox", "call_outbox.call_id", "service_calls.id")
       .innerJoin("restaurant_tables", "restaurant_tables.id", "service_calls.table_id")
       .innerJoin("branches", "branches.id", "service_calls.branch_id")
+      .innerJoin("areas", "areas.id", "restaurant_tables.area_id")
+      .innerJoin("floors", "floors.id", "areas.floor_id")
       .selectAll("service_calls")
-      .select(["restaurant_tables.label as table_label", "branches.name as branch_name"])
+      .select(["restaurant_tables.label as table_label", "branches.name as branch_name",
+        "floors.name as floor_name", "areas.name as area_name"])
       .select(sql<string>`to_char(service_calls.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as("cursor_timestamp"))
       .where("call_outbox.recipient_user_id", "=", principal.id)
       .where("service_calls.branch_id", "=", principal.branchId)
       .where("service_calls.restaurant_id", "=", principal.restaurantId);
+    if (query.branchId && query.branchId !== principal.branchId) throw new NotFoundException("Branch not found");
     if (query.type) qb = qb.where("service_calls.type", "=", query.type);
     if (query.cursor) {
       const c = decodeKeysetCursor(query.cursor);

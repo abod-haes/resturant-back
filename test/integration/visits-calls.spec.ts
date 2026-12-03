@@ -24,7 +24,7 @@ describe("QR sessions and shift-aware calls (PostgreSQL)", () => {
   let pool: Pool;
   let adminToken = "", ownerToken = "", employeeToken = "";
   let restaurantId = "", branchId = "", tableId = "", qrToken = "", visitToken = "";
-  let employeeId = "", otherBranchId = "";
+  let employeeId = "", otherBranchId = "", floorId = "", areaId = "";
   const gateway: PushGateway = {
     send: jest.fn(async () => ({ ok: true as const, id: "integration-expo-ticket" })),
     receipts: jest.fn(async (ids: readonly string[]) => Object.fromEntries(
@@ -98,10 +98,10 @@ describe("QR sessions and shift-aware calls (PostgreSQL)", () => {
     expect(active.status).toBe(200);
     ownerToken = await setPassword(username, INITIAL, CHANGED);
     const floor = await request(app.getHttpServer()).post(branch("floors")).set(owner()).send({ name: "Ground" });
-    expect(floor.status).toBe(201);
+    expect(floor.status).toBe(201); floorId = floor.body.data.id;
     const area = await request(app.getHttpServer()).post(branch("areas")).set(owner())
       .send({ floorId: floor.body.data.id, name: "Inside" });
-    expect(area.status).toBe(201);
+    expect(area.status).toBe(201); areaId = area.body.data.id;
     const table = await request(app.getHttpServer()).post(branch("tables")).set(owner())
       .send({ areaId: area.body.data.id, label: "Table one" });
     expect(table.status).toBe(201); tableId = table.body.data.id;
@@ -125,6 +125,7 @@ describe("QR sessions and shift-aware calls (PostgreSQL)", () => {
     await pool.query("DELETE FROM restaurant_call_settings WHERE restaurant_id=ANY($1::uuid[])", [restaurantIds]);
     await pool.query("DELETE FROM qr_credentials WHERE branch_id=ANY($1::uuid[])", [branchIds]);
     await pool.query("DELETE FROM restaurant_tables WHERE branch_id=ANY($1::uuid[])", [branchIds]);
+    await pool.query("UPDATE users SET assignment_scope='branch',floor_id=NULL,area_id=NULL WHERE id=ANY($1::uuid[])", [users]);
     await pool.query("DELETE FROM areas WHERE branch_id=ANY($1::uuid[])", [branchIds]);
     await pool.query("DELETE FROM floors WHERE branch_id=ANY($1::uuid[])", [branchIds]);
     await pool.query("DELETE FROM subscription_terms WHERE subscription_id=ANY($1::uuid[])", [subscriptionIds]);
@@ -182,12 +183,21 @@ describe("QR sessions and shift-aware calls (PostgreSQL)", () => {
     employeeId = created.body.data.id;
     users.push(employeeId); names.push(username);
     expect(created.body.data).not.toHaveProperty("password_hash");
+    expect(created.body.data).toMatchObject({ assignmentScope: "branch", floorId: null, areaId: null });
     employeeToken = await setPassword(username, STAFF, NEW_STAFF);
     const quota = await request(app.getHttpServer()).post("/api/v1/owner/employees")
       .set(owner()).send({ username: unique(), name: "Waiter Two", branchId, department: "waiter",
         initialPassword: STAFF });
     expect(quota.status).toBe(403);
     expect(quota.body.error.code).toBe("PLAN_LIMIT_REACHED");
+    const invalid = await request(app.getHttpServer()).patch("/api/v1/owner/employees/" + employeeId)
+      .set(owner()).send({ assignmentScope: "floor", floorId: randomUUID() });
+    expect(invalid.status).toBe(400);
+    const assigned = await request(app.getHttpServer()).patch("/api/v1/owner/employees/" + employeeId)
+      .set(owner()).send({ assignmentScope: "area", areaId });
+    expect(assigned.status).toBe(200);
+    expect(assigned.body.data).toMatchObject({ assignmentScope: "area", areaId, floorId,
+      floorName: "Ground", areaName: "Inside" });
     const shift = await request(app.getHttpServer()).post("/api/v1/employee/shifts/start")
       .set(auth(employeeToken));
     expect(shift.status).toBe(201);
@@ -234,10 +244,30 @@ describe("QR sessions and shift-aware calls (PostgreSQL)", () => {
     expect(devices.status).toBe(200);
     expect(devices.body.data).toHaveLength(1);
 
+    const preferenceUrl = "/api/v1/employee/devices/" + deviceId + "/preferences";
+    expect((await request(app.getHttpServer()).patch(preferenceUrl).set(owner())
+      .send({ notificationPreference: "vibration" })).status).toBe(403);
+    expect((await request(app.getHttpServer()).patch(preferenceUrl).set(auth(employeeToken))
+      .send({ notificationPreference: "unknown" })).status).toBe(400);
+    const preference = await request(app.getHttpServer()).patch(preferenceUrl).set(auth(employeeToken))
+      .send({ notificationPreference: "vibration" });
+    expect(preference.status).toBe(200);
+    const preferenceRead = await request(app.getHttpServer()).get(preferenceUrl).set(auth(employeeToken));
+    expect(preferenceRead.body.data.notificationPreference).toBe("vibration");
+    const refreshed = await request(app.getHttpServer()).post("/api/v1/employee/devices")
+      .set(auth(employeeToken)).send({ expoPushToken: token, platform: "android" });
+    expect(refreshed.body.data.notificationPreference).toBe("vibration");
+    const disabled = await request(app.getHttpServer()).post("/api/v1/employee/devices")
+      .set(auth(employeeToken)).send({ expoPushToken: "ExpoPushToken[disabledDevice01234567890]",
+        platform: "android", notificationPreference: "disabled" });
+    expect(disabled.status).toBe(201);
+    expect(disabled.body.data.notificationPreference).toBe("disabled");
+
     const worker = app.get(PushDispatcherService);
     const run = await worker.tick(); // Fake Expo gateway only; zero outbound traffic.
     expect(run.attempts).toBe(1);
     expect(gateway.send).toHaveBeenCalledTimes(1);
+    expect(gateway.send).toHaveBeenCalledWith(token, expect.objectContaining({ notificationPreference: "vibration" }), expect.any(Number));
     const delivered = await pool.query("SELECT state,ticket_id,receipt_status FROM push_deliveries WHERE device_id=$1",
       [deviceId]);
     expect(delivered.rows).toEqual([{ state: "accepted", ticket_id: "integration-expo-ticket",
@@ -276,6 +306,8 @@ describe("QR sessions and shift-aware calls (PostgreSQL)", () => {
       .set(auth(employeeToken));
     expect(unregistered.status).toBe(200);
     expect(unregistered.body.data.unregistered).toBe(true);
+    expect((await request(app.getHttpServer()).delete("/api/v1/employee/devices/" + disabled.body.data.id)
+      .set(auth(employeeToken))).status).toBe(200);
     const listAfter = await request(app.getHttpServer()).get("/api/v1/employee/devices")
       .set(auth(employeeToken));
     expect(listAfter.body.data).toEqual([]);
@@ -355,5 +387,54 @@ describe("QR sessions and shift-aware calls (PostgreSQL)", () => {
     expect(schema.body.paths["/api/v1/public/calls"].post).toBeDefined();
     expect(schema.body.paths["/api/v1/public/t/{qrToken}/sessions"].post).toBeDefined();
     expect(schema.body.paths["/api/v1/employee/shifts/start"].post).toBeDefined();
+  });
+  it("rechecks queued recipients after reassignment and keeps only the latest ten in the employee page", async () => {
+    const secondArea = await request(app.getHttpServer()).post(branch("areas")).set(owner())
+      .send({ floorId, name: "Outside" });
+    expect(secondArea.status).toBe(201);
+    const device = await request(app.getHttpServer()).post("/api/v1/employee/devices").set(auth(employeeToken))
+      .send({ expoPushToken: "ExpoPushToken[reassignmentDevice0123456]", platform: "android" });
+    expect(device.status).toBe(201);
+    const fresh = await request(app.getHttpServer()).post("/api/v1/public/t/" + qrToken + "/sessions");
+    expect(fresh.status).toBe(201);
+    await pool.query("UPDATE service_calls SET created_at=now()-interval '12 seconds' WHERE restaurant_id=$1", [restaurantId]);
+    const pending = await publicCall(randomUUID(), true, "waiter", fresh.body.data.sessionToken);
+    expect(pending.status).toBe(201);
+    expect(pending.body.data.recipientsCount).toBe(1);
+    const worker = app.get(PushDispatcherService);
+    await worker.expand();
+    const changed = await request(app.getHttpServer()).patch("/api/v1/owner/employees/" + employeeId)
+      .set(owner()).send({ assignmentScope: "area", areaId: secondArea.body.data.id });
+    expect(changed.status).toBe(200);
+    const callsBefore = jest.mocked(gateway.send).mock.calls.length;
+    await worker.tick();
+    expect(gateway.send).toHaveBeenCalledTimes(callsBefore);
+    const retained = await request(app.getHttpServer()).get("/api/v1/employee/calls?limit=10").set(auth(employeeToken));
+    expect(retained.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ id: pending.body.data.id })]));
+    await pool.query("UPDATE service_calls SET created_at=now()-interval '12 seconds' WHERE restaurant_id=$1", [restaurantId]);
+    const unmatched = await publicCall(randomUUID(), false, "waiter", fresh.body.data.sessionToken);
+    expect(unmatched.body.data).toMatchObject({ deliveryState: "no_staff", recipientsCount: 0 });
+    const floor = await request(app.getHttpServer()).patch("/api/v1/owner/employees/" + employeeId)
+      .set(owner()).send({ assignmentScope: "floor", floorId });
+    expect(floor.status).toBe(200);
+    const ids: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      await pool.query("UPDATE service_calls SET created_at=now()-interval '12 seconds' WHERE restaurant_id=$1 AND created_at > now()-interval '10 seconds'", [restaurantId]);
+      const call = await publicCall(randomUUID(), false, "waiter", fresh.body.data.sessionToken);
+      expect(call.status).toBe(201);
+      expect(call.body.data.recipientsCount).toBe(1);
+      ids.push(call.body.data.id);
+      await pool.query("UPDATE service_calls SET created_at=now()-($2::int * interval '1 second') WHERE id=$1", [call.body.data.id, 30-i]);
+    }
+    const latest = await request(app.getHttpServer()).get("/api/v1/employee/calls?limit=10").set(auth(employeeToken));
+    expect(latest.status).toBe(200);
+    expect(latest.body.data).toHaveLength(10);
+    expect(latest.body.meta.hasMore).toBe(true);
+    expect(latest.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ floorName: "Ground", areaName: "Inside" })]));
+    const recorded = await pool.query("SELECT count(*)::int AS n FROM call_outbox WHERE recipient_user_id=$1 AND call_id=ANY($2::uuid[])", [employeeId, ids]);
+    expect(recorded.rows[0].n).toBe(12);
+    const reset = await request(app.getHttpServer()).patch("/api/v1/owner/employees/" + employeeId)
+      .set(owner()).send({ assignmentScope: "branch" });
+    expect(reset.body.data).toMatchObject({ assignmentScope: "branch", floorId: null, areaId: null });
   });
 });

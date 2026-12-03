@@ -11,7 +11,7 @@ if (spec.errors.length) {
 }
 const doc = spec.toJS();
 if (!doc || typeof doc !== "object" || doc.openapi !== "3.1.0" ||
-  doc.info?.version !== "0.12.3-draft" || !doc.paths || !doc.components?.schemas) {
+  doc.info?.version !== "0.12.4-draft" || !doc.paths || !doc.components?.schemas) {
   throw new Error("OpenAPI root, version or schemas missing");
 }
 const ops = new Set();
@@ -48,6 +48,7 @@ for (const [path, method] of [
   ["/admin/platform-admins/{id}/reset-password","post"],
   ["/employee/web-push/config","get"], ["/employee/web-push/subscriptions","post"], ["/employee/web-push/subscriptions/{id}","delete"],
   ["/employee/devices","post"], ["/employee/devices","get"], ["/employee/devices/{id}","delete"],
+  ["/employee/devices/{id}/preferences","get"], ["/employee/devices/{id}/preferences","patch"],
   ["/owner/events","get"], ["/employee/events","get"],
   ["/public/calls","post"], ["/employee/shifts/start","post"],
   ["/owner/branches/{branchId}/media/images","post"],
@@ -141,4 +142,15 @@ for (const [code, status] of [["SINGLE_BRANCH_LIMIT_REACHED",409],["LAST_ACTIVE_
     typeof example.response.requestId === "string", "error fixture " + code);
 }
 assertContract(onboarding.modeConflictResponse.error.code === "BRANCH_MODE_CONFLICT", "mode conflict fixture");
+if (JSON.stringify(schemas.NotificationPreference.enum) !== JSON.stringify(["sound","vibration","sound_and_vibration","disabled"]) ||
+  JSON.stringify(schemas.Employee.properties.assignmentScope.enum) !== JSON.stringify(["branch","floor","area"]) ||
+  fixture.registered.data.notificationPreference !== "sound" ||
+  fixture.devicePreference.data.notificationPreference !== "vibration") {
+  throw new Error("CALL-02 preference or assignment contract drift");
+}
+for (const method of ["get","patch"]) {
+  if (!doc.paths["/employee/devices/{id}/preferences"][method].security?.some(x => Object.hasOwn(x,"bearerAuth"))) {
+    throw new Error("CALL-02 device preference bearer security missing");
+  }
+}
 console.log("OpenAPI and versioned fixtures OK (" + ops.size + " operations)");

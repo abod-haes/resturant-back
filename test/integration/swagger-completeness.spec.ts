@@ -64,7 +64,7 @@ describe("Complete executable Swagger coverage (PostgreSQL)", () => {
   it("exports explicit nullable primitive types and preserves requiredness (issue #35)", async () => {
     const response = await request(app.getHttpServer()).get("/api/docs-json");
     expect(response.status).toBe(200);
-    expect(response.body.info.version).toBe("0.12.3");
+    expect(response.body.info.version).toBe("0.12.4");
     const schemas = response.body.components.schemas;
     const fields = [
       { dto: "UserDto", field: "restaurantId", type: "string", required: true, format: "uuid" },
@@ -72,6 +72,10 @@ describe("Complete executable Swagger coverage (PostgreSQL)", () => {
       { dto: "BranchDto", field: "currency", type: "string", required: true },
       { dto: "CallHistoryDto", field: "tableLabel", type: "string", required: false },
       { dto: "CallHistoryDto", field: "branchName", type: "string", required: false },
+      { dto: "CallHistoryDto", field: "floorName", type: "string", required: false },
+      { dto: "CallHistoryDto", field: "areaName", type: "string", required: false },
+      { dto: "EmployeeDto", field: "floorId", type: "string", required: true, format: "uuid" },
+      { dto: "EmployeeDto", field: "areaId", type: "string", required: true, format: "uuid" },
       { dto: "BranchCallSettingsDto", field: "enabled", type: "boolean", required: false },
       { dto: "BranchCallSettingsDto", field: "waiterEnabled", type: "boolean", required: false },
       { dto: "BranchCallSettingsDto", field: "hookahEnabled", type: "boolean", required: false },
@@ -82,6 +86,17 @@ describe("Complete executable Swagger coverage (PostgreSQL)", () => {
       if (format) expect(schema.properties[field].format).toBe(format);
       expect((schema.required ?? []).includes(field)).toBe(required);
     }
+  });
+
+  it("documents location and device preference contracts", async () => {
+    const response = await request(app.getHttpServer()).get("/api/docs-json");
+    expect(response.status).toBe(200);
+    const schemas = response.body.components.schemas;
+    expect(schemas.EmployeeDto.properties.assignmentScope.enum).toEqual(["branch","floor","area"]);
+    expect(schemas.PushDeviceDto.properties.notificationPreference.enum).toEqual(["sound","vibration","sound_and_vibration","disabled"]);
+    const path = response.body.paths["/api/v1/employee/devices/{id}/preferences"];
+    expect(path.get).toBeDefined();
+    expect(path.patch).toBeDefined();
   });
 
   it("keeps canonical YAML and Nest runtime operation inventories in exact parity", async () => {

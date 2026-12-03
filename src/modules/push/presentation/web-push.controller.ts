@@ -26,7 +26,8 @@ export class WebPushController {
  @Post("subscriptions") @ApiCreatedResponse({type:WebPushDeviceResponseDto})
  async register(@Req() req:AuthenticatedRequest,@Body() payload:RegisterWebPushDto):Promise<WebPushDeviceResponseDto>{
   if(!req.principal)throw new UnauthorizedException();
-  return {data:await this.registry.register(req.principal,payload)};
+  const {notificationPreference,...subscription}=payload;
+  return {data:await this.registry.register(req.principal,subscription,notificationPreference)};
  }
  @ApiOperation({summary:"Deactivate current session browser subscription"})
  @ApiParam({name:"id",schema:{type:"string",format:"uuid"}})

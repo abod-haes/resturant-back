@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Restaurant Platform API
-  version: 0.12.3-draft
+  version: 0.12.4-draft
   description: "Versioned reference with all 107 implemented HTTP path/method pairs, checked against executable Nest Swagger. Some response schemas are summary-only; for exact DTO types use runtime /api/docs-json or the generated CI OpenAPI artifact."
 servers:
   - url: /api/v1
@@ -336,13 +336,18 @@ components:
         availableCallTypes: { type: array, items: { type: string, enum: [waiter, hookah] } }
     Employee:
       type: object
-      required: [id, username, name, branchId, department, isActive, mustChangePassword, createdAt]
+      required: [id, username, name, branchId, department, isActive, mustChangePassword, createdAt, assignmentScope, floorId, floorName, areaId, areaName]
       properties:
         id: { type: string, format: uuid }
         username: { type: string }
         name: { type: string }
         branchId: { type: string, format: uuid }
         department: { type: string, enum: [waiter, hookah] }
+        assignmentScope: { type: string, enum: [branch, floor, area] }
+        floorId: { type: [string, "null"], format: uuid }
+        floorName: { type: [string, "null"] }
+        areaId: { type: [string, "null"], format: uuid }
+        areaName: { type: [string, "null"] }
         isActive: { type: boolean }
         mustChangePassword: { type: boolean }
         createdAt: { type: string, format: date-time }
@@ -359,13 +364,23 @@ components:
 
     PushDevice:
       type: object
-      required: [id, platform, isActive, lastSeenAt, createdAt]
+      required: [id, platform, isActive, lastSeenAt, createdAt, notificationPreference]
       properties:
         id: { type: string, format: uuid }
         platform: { type: string, enum: [android, ios] }
+        notificationPreference: { $ref: '#/components/schemas/NotificationPreference' }
         isActive: { type: boolean }
         lastSeenAt: { type: string, format: date-time }
         createdAt: { type: string, format: date-time }
+    NotificationPreference:
+      type: string
+      enum: [sound, vibration, sound_and_vibration, disabled]
+    DevicePreference:
+      type: object
+      required: [id, notificationPreference]
+      properties:
+        id: { type: string, format: uuid }
+        notificationPreference: { $ref: '#/components/schemas/NotificationPreference' }
     RealtimeEvent:
       type: object
       required: [eventId, eventType, occurredAt, branchId, payload]
@@ -658,6 +673,7 @@ paths:
               properties:
                 endpoint: { type: string, format: uri, maxLength: 2048, writeOnly: true }
                 expirationTime: { type: [integer, 'null'], minimum: 1, maximum: 8640000000000000, description: Unix milliseconds }
+                notificationPreference: { $ref: '#/components/schemas/NotificationPreference' }
                 keys:
                   type: object
                   additionalProperties: false
@@ -676,10 +692,11 @@ paths:
                 properties:
                   data:
                     type: object
-                    required: [id, isActive]
+                    required: [id, isActive, notificationPreference]
                     properties:
                       id: { type: string, format: uuid }
                       isActive: { type: boolean, enum: [true] }
+                      notificationPreference: { $ref: '#/components/schemas/NotificationPreference' }
         '400': { description: Invalid subscription }
         '401': { description: Authentication required }
         '403': { description: Employee or entitlement required }
@@ -746,6 +763,7 @@ paths:
               properties:
                 expoPushToken: { type: string, writeOnly: true, minLength: 25, maxLength: 300 }
                 platform: { type: string, enum: [android, ios] }
+                notificationPreference: { $ref: '#/components/schemas/NotificationPreference' }
       responses:
         '201':
           description: Device registered without echoing token
@@ -773,6 +791,52 @@ paths:
       responses:
         '200': { description: Device unregistered in own account }
         '404': { description: Device not in caller account }
+  /employee/devices/{id}/preferences:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getEmployeeDevicePreference
+      tags: [Employee Push Devices]
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Preference of owned Expo device or current-session web device
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/DevicePreference' }
+        '404': { description: Device not in caller account or session }
+    patch:
+      operationId: patchEmployeeDevicePreference
+      tags: [Employee Push Devices]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [notificationPreference]
+              properties:
+                notificationPreference: { $ref: '#/components/schemas/NotificationPreference' }
+      responses:
+        '200':
+          description: Updated preference; SSE and history unaffected
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/DevicePreference' }
+        '400': { description: Invalid preference }
+        '404': { description: Device not in caller account or session }
   /owner/events:
     get:
       operationId: streamOwnerRealtimeEvents
@@ -821,7 +885,22 @@ paths:
       tags: [Owner employees]
       security: [{ bearerAuth: [] }]
       responses:
-        '200': { description: Paginated scoped employee list }
+        '200':
+          description: Paginated scoped employee list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Employee' }
+                  meta:
+                    type: object
+                    properties:
+                      nextCursor: { type: [string, "null"] }
+                      hasMore: { type: boolean }
+                      totalPages: { type: integer }
     post:
       operationId: createOwnerEmployee
       tags: [Owner employees]
@@ -839,6 +918,9 @@ paths:
                 initialPassword: { type: string, minLength: 12, writeOnly: true }
                 branchId: { type: string, format: uuid }
                 department: { type: string, enum: [waiter, hookah] }
+                assignmentScope: { type: string, enum: [branch, floor, area], default: branch }
+                floorId: { type: [string, "null"], format: uuid }
+                areaId: { type: [string, "null"], format: uuid }
       responses:
         '201':
           description: Employee created
@@ -848,6 +930,7 @@ paths:
                 type: object
                 properties:
                   data: { $ref: '#/components/schemas/Employee' }
+        '400': { description: INVALID_EMPLOYEE_ASSIGNMENT }
         '403': { description: PLAN_LIMIT_REACHED }
         '409': { description: EMPLOYEE_USERNAME_TAKEN }
   /owner/employees/{id}:
@@ -860,8 +943,29 @@ paths:
       operationId: patchOwnerEmployee
       tags: [Owner employees]
       security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 200 }
+                isActive: { type: boolean }
+                department: { type: string, enum: [waiter, hookah] }
+                assignmentScope: { type: string, enum: [branch, floor, area] }
+                floorId: { type: [string, "null"], format: uuid }
+                areaId: { type: [string, "null"], format: uuid }
       responses:
-        '200': { description: Employee updated }
+        '200':
+          description: Employee updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Employee' }
+        '400': { description: INVALID_EMPLOYEE_ASSIGNMENT }
         '409': { description: SHIFT_ACTIVE }
     delete:
       operationId: archiveOwnerEmployee
@@ -919,8 +1023,51 @@ paths:
       operationId: listEmployeeAssignedCalls
       tags: [Employee calls]
       security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+          description: Employee apps request 10.
+        - in: query
+          name: cursor
+          schema: { type: string }
+        - in: query
+          name: type
+          schema: { type: string, enum: [waiter, hookah] }
+        - in: query
+          name: branchId
+          schema: { type: string, format: uuid }
       responses:
-        '200': { description: Only calls with employee as outbox recipient }
+        '200':
+          description: Only calls with employee as outbox recipient, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        branchId: { type: string, format: uuid }
+                        tableId: { type: string, format: uuid }
+                        tableLabel: { type: [string, "null"] }
+                        branchName: { type: [string, "null"] }
+                        floorName: { type: [string, "null"] }
+                        areaName: { type: [string, "null"] }
+                        type: { type: string, enum: [waiter, hookah] }
+                        deliveryState: { type: string, enum: [queued, no_staff] }
+                        recipientsCount: { type: integer }
+                        ownerAlerted: { type: boolean }
+                        createdAt: { type: string, format: date-time }
+                  meta:
+                    type: object
+                    properties:
+                      nextCursor: { type: [string, "null"] }
+                      hasMore: { type: boolean }
+        '404': { description: Branch not found }
   /owner/calls:
     get:
       operationId: listOwnerCalls

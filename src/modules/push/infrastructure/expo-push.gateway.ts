@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { RUNTIME_CONFIG, type RuntimeConfig } from "../../../common/config/runtime-config";
-import type { CallType } from "../../../database/database.types";
+import type { CallType, NotificationPreference } from "../../../database/database.types";
 
 export const PUSH_GATEWAY = Symbol("PUSH_GATEWAY");
 
@@ -10,6 +10,7 @@ export interface PushCallMessage {
   tableId: string;
   tableLabel: string;
   type: CallType;
+  notificationPreference?: NotificationPreference;
 }
 export type PushTicket =
   | { ok: true; id: string }
@@ -50,15 +51,18 @@ export class ExpoPushGateway implements PushGateway {
 
   async send(token: string, message: PushCallMessage, ttlSeconds = 120): Promise<PushTicket> {
     if (!Number.isFinite(ttlSeconds) || ttlSeconds < 1) return {ok:false,errorCode:"CALL_EXPIRED",retryable:false};
+    const preference = message.notificationPreference ?? "sound";
+    if (preference === "disabled") return {ok:false,errorCode:"PUSH_DISABLED_BY_EMPLOYEE",retryable:false};
+    const channel = message.type === "waiter" ? "waiter_calls" : "hookah_calls";
     try {
       const payload = {
-        to: token, priority: "high", sound: "default",
-        channelId: message.type === "waiter" ? "waiter_calls" : "hookah_calls",
+        to: token, priority: "high", sound: preference === "vibration" ? null : "default",
+        channelId: preference === "sound" ? channel : channel + "_" + preference,
         title: message.type === "waiter" ? "استدعاء نادل" : "استدعاء أركيلة",
         body: "طلب جديد من " + message.tableLabel,
         ttl: Math.min(120, Math.floor(ttlSeconds)),
         data: { eventType: "call.created", callId: message.callId,
-          branchId: message.branchId, tableId: message.tableId, type: message.type },
+          branchId: message.branchId, tableId: message.tableId, type: message.type, notificationPreference: preference },
       };
       const data = await this.post("send", payload);
       if (!isRecord(data) || !isRecord(data.data)) return { ok: false, errorCode: "BAD_TICKET", retryable: true };

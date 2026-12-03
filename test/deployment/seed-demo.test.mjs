@@ -56,6 +56,7 @@ test("Jubran replacement seed dry-run rolls back and committed data is complete 
     ]) {
       assert.equal((await pool.query("SELECT count(*)::int AS total FROM " + table)).rows[0].total, count, table);
     }
+    assert.equal((await pool.query("SELECT count(*)::int AS total FROM users WHERE role='EMPLOYEE' AND (assignment_scope <> 'branch' OR floor_id IS NOT NULL OR area_id IS NOT NULL)")).rows[0].total, 0);
     assert.equal((await pool.query("SELECT count(*)::int AS total FROM qr_credentials WHERE revoked_at IS NULL")).rows[0].total, 50);
   } finally {
     if (pool) await pool.end();

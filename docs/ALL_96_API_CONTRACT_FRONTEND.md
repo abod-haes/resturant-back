@@ -2,6 +2,8 @@
 
 > **Compiled from `openapi/restaurant.v1.yaml` on `main` at 2026-11-20.** This catalogue indexes **96 HTTP operations**, grouped by access and module, and 32 named reference schemas. Each path below is a real implemented controller route, with CI endpoint-inventory parity to the NestJS-generated Swagger (backend PR #18). No frontend implementation or live staging connectivity is implied. The versioned YAML is a hand-maintained reference: it is **not** a substitute for the runtime-generated OpenAPI JSON when strict DTO generation is required.
 
+> CALL-02 adds two device preference operations and extends employee DTOs after this historical catalogue. See [CALL_02_HANDOFF.md](CALL_02_HANDOFF.md) for the 0.12.4 candidate delta.
+
 ## Source of truth and base URLs
 
 - **Runtime authoritative Swagger UI:** `https://<deployed-backend-domain>/api/docs`
