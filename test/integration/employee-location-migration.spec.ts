@@ -32,7 +32,7 @@ describe("employee location routing migration (PostgreSQL)", () => {
       await client.query("INSERT INTO restaurants(id,name,slug,branch_mode) VALUES($1,'Test',$2,'multi')",
         [restaurant, "assignment-" + restaurant]);
       for (const id of [branch, otherBranch]) {
-        await client.query("INSERT INTO branches(id,restaurant_id,name,slug) VALUES($1,$2,'Test',$3)",
+        await client.query("INSERT INTO branches(id,restaurant_id,name,slug) VALUES($1,$2,$3,$3)",
           [id, restaurant, "assignment-" + id]);
       }
       for (const [id, branchId] of [[floor, branch], [otherFloor, branch], [foreignFloor, otherBranch]]) {
