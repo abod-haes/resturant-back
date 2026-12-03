@@ -344,7 +344,7 @@ describe("Restaurant E2E: onboarding to waiter call on PostgreSQL", () => {
     const webDevice = await register();
     expect(webDevice.status).toBe(201);
     const webDeviceId = webDevice.body.data.id as string;
-    expect(webDevice.body.data).toEqual({ id: webDeviceId, isActive: true });
+    expect(webDevice.body.data).toEqual({ id: webDeviceId, isActive: true, notificationPreference: "sound" });
     for (const branchMode of ["single", "multi"] as const) {
       const changed = await request(app.getHttpServer()).patch("/api/v1/admin/restaurants/" + restaurantId)
         .set(admin()).send({ branchMode });
@@ -378,7 +378,7 @@ describe("Restaurant E2E: onboarding to waiter call on PostgreSQL", () => {
       expect(devices.body.data).toEqual([expect.objectContaining({ id: deviceId, isActive: true })]);
       const registeredAgain = await register();
       expect(registeredAgain.status).toBe(201);
-      expect(registeredAgain.body.data).toEqual({ id: webDeviceId, isActive: true });
+      expect(registeredAgain.body.data).toEqual({ id: webDeviceId, isActive: true, notificationPreference: "sound" });
       // Exercise real realtime filtering against PostgreSQL, without an unbounded HTTP SSE connection.
       const principal = await app.get(AuthService).authenticate(webToken);
       // Shift updates legitimately precede calls in the ordered event stream.
